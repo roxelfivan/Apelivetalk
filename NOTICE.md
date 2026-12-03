@@ -12,7 +12,7 @@ remain in force. Later phases will copy provenance comments into adapted files.
 | [warmshao/FasterLivePortrait](https://github.com/warmshao/FasterLivePortrait) | MIT | Upstream LivePortrait pipeline |
 | [KwaiVGI/LivePortrait](https://github.com/KwaiVGI/LivePortrait) | MIT | Original LivePortrait research code |
 | [dahai80/musetalk-mlx](https://github.com/dahai80/musetalk-mlx) | Apache-2.0 | Face crop, paste-back, offline infer patterns |
-| [dahai80/fusion-mlx](https://github.com/dahai80/fusion-mlx) MuseTalk neural subtree | Apache-2.0 | UNet / VAE / Whisper MLX neural core (vendored subset only) |
+| [dahai80/fusion-mlx](https://github.com/dahai80/fusion-mlx) `fusion_mlx/video/musetalk_mlx` | Apache-2.0 | UNet / VAE / Whisper MLX neural core (vendored in `lipsync/neural`) |
 | [TMElyralab/MuseTalk](https://github.com/TMElyralab/MuseTalk) | MIT | Original MuseTalk blending and crop conventions |
 
 This repository does **not** vendor LiveKit, fusion-mlx video-generation

@@ -130,13 +130,13 @@ uv run talking-portrait-ui
 ### Phase 0 — Project scaffold (done)
 - `pyproject.toml`, YAML config, logging, NOTICE, CLI and localhost UI shells.
 
-### Phase 1 — Motion stage (this PR)
+### Phase 1 — Motion stage (done)
 - Copy **human** MLX models, crop/paste utils, `FasterLivePortraitPipeline`, JoyVASA, `runtime_assets.py` (`TPM_` env prefix).
 - Drop animal, FastAPI, mlx-audio TTS, webcam realtime.
 - Wrapper emits paste-back RGB frames; `--mode motion` writes video. **No automatic multi-GB weight download.**
 - CLI `--mode motion` for LivePortrait-only output (debug / standalone).
 
-### Phase 2 — Lip-sync neural + `lip_only`
+### Phase 2 — Lip-sync neural + `lip_only` (this PR)
 - Vendor fusion-mlx **MuseTalk neural subtree only** (UNet/VAE/Whisper + `MuseTalkPipeline.get_latents_for_unet` / `generate_faces`), retarget `from_pretrained` to:
   - `mlx-community/MuseTalk-1.5-fp16` (default)
   - `…-q8` / `…-q4` via config

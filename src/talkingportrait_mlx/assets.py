@@ -11,6 +11,7 @@ from pathlib import Path
 
 from talkingportrait_mlx.config import AppConfig
 from talkingportrait_mlx.errors import MissingWeightsError
+from talkingportrait_mlx.motion.runtime_assets import allow_weight_download
 from talkingportrait_mlx.utils.logging import get_logger
 
 log = get_logger("assets")
@@ -55,6 +56,46 @@ def download_snapshot(repo_id: str, allow_patterns: tuple[str, ...], local_dir: 
     if local_dir is not None:
         kwargs["local_dir"] = str(local_dir)
     return Path(snapshot_download(**kwargs))
+
+
+def locate_musetalk_dir(cfg: AppConfig) -> Path:
+    """Local MuseTalk MLX dist (config.json + *.safetensors). Never auto-downloads."""
+    from huggingface_hub import snapshot_download
+
+    override = checkpoint_override()
+    if override is not None:
+        for cand in (override / "musetalk", override):
+            if (cand / "config.json").exists() and (cand / "unet.safetensors").exists():
+                return cand
+        raise MissingWeightsError(
+            f"No MuseTalk MLX files under {override} (need config.json + unet.safetensors). "
+            "Run `uv run python scripts/download_weights.py --skip-motion` on a Mac."
+        )
+    repo = os.environ.get("TPM_MUSETALK_WEIGHTS_REPO", cfg.lipsync.weights_repo)
+    kwargs = {
+        "repo_id": repo,
+        "repo_type": "model",
+        "allow_patterns": list(MUSETALK_ALLOW_PATTERNS),
+    }
+    try:
+        return Path(snapshot_download(**kwargs, local_files_only=True))
+    except Exception:
+        if allow_weight_download():
+            log.info("TPM_ALLOW_WEIGHT_DOWNLOAD=1: fetching %s", repo)
+            return Path(snapshot_download(**kwargs))
+        raise MissingWeightsError(
+            f"MuseTalk MLX weights ({repo}) are not in the local Hugging Face cache. "
+            "Run `uv run python scripts/download_weights.py --skip-motion`. "
+            "This process will not auto-download multi-GB files."
+        ) from None
+
+
+def maybe_landmark_npz() -> Path | None:
+    override = checkpoint_override()
+    if override is not None:
+        cand = override / "liveportrait_mlx" / "landmark.npz"
+        return cand if cand.exists() else None
+    return None
 
 
 def ensure_runtime_assets(cfg: AppConfig, *, download: bool = False) -> dict[str, Path]:

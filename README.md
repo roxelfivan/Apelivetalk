@@ -2,7 +2,7 @@
 
 Local-only talking portrait for **Apple Silicon**: FasterLivePortrait-MLX head/expression motion plus MuseTalk 1.5 MLX lip-sync. Inference uses **MLX** on your Mac. There is no cloud generation API.
 
-**Phase 1** vendors the FasterLivePortrait-MLX **human** motion runtime (plus JoyVASA audio-to-motion). `--mode motion` renders head/expression video locally. MuseTalk lip-sync (`lip_only` / `motion_lip`) is still a later phase. See [docs/PLAN.md](docs/PLAN.md).
+**Phase 2** adds MuseTalk 1.5 MLX `lip_only` (local weights only). `--mode motion` is LivePortrait; `--mode motion_lip` (compose) is Phase 3. See [docs/PLAN.md](docs/PLAN.md).
 
 **Weights are not downloaded automatically** (they are multi-GB). Prefetch only when you choose to, on a Mac:
 
@@ -69,7 +69,7 @@ uv run talking-portrait \
 | `--musetalk-quant` | `fp16` \| `q8` \| `q4` |
 | `--config` | YAML overlay (default `configs/default.yaml`) |
 
-`--mode motion` runs LivePortrait paste-back (needs local FLP weights). `--mode lip_only` and `motion_lip` wait for Phases 2–3.
+`--mode motion` runs LivePortrait paste-back. `--mode lip_only` runs MuseTalk on a static/source video. `--mode motion_lip` waits for Phase 3.
 
 ```shell
 uv run talking-portrait \
@@ -77,6 +77,13 @@ uv run talking-portrait \
   --driving driving.mp4 \
   --mode motion \
   --output results/motion.mp4
+```
+
+Lip-only (needs local MuseTalk MLX snapshot):
+
+```shell
+uv run python scripts/download_weights.py --skip-motion
+uv run talking-portrait --source portrait.jpg --audio speech.wav --mode lip_only --output results/lips.mp4
 ```
 
 Audio-only motion (experimental JoyVASA):
