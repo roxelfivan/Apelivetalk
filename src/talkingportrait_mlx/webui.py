@@ -131,8 +131,8 @@ def build_app():
             "Local Apple Silicon talking portrait (MLX). "
             "This UI never leaves your machine. "
             f"Open **http://{cfg.ui.host}:{cfg.ui.port}** only on this computer.\n\n"
-            "Phase 2: `--mode motion` and `--mode lip_only` run locally. "
-            "`motion_lip` compose is Phase 3. Weights are **not** downloaded unless you click Download."
+            "Phase 3: `--mode motion_lip` runs LivePortrait then MuseTalk (sequential unload). "
+            "Weights are **not** downloaded unless you click Download."
         )
         with gr.Accordion("Weights (local drive)", open=True):
             gr.Markdown(
