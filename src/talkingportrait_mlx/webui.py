@@ -54,7 +54,8 @@ def build_app():
             "Local Apple Silicon talking portrait (MLX). "
             "This UI never leaves your machine. "
             f"Open **http://{cfg.ui.host}:{cfg.ui.port}** only on this computer.\n\n"
-            "Phase 0 scaffold: Generate validates inputs. Motion + lip-sync land in later phases."
+            "Phase 2: `--mode motion` (LivePortrait) and `--mode lip_only` (MuseTalk) run locally. "
+            "`motion_lip` compose is Phase 3. Weights stay on this machine (no auto-download)."
         )
         with gr.Row():
             source = gr.File(label="Source image or video", file_types=["image", "video"])

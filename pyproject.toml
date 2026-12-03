@@ -23,7 +23,7 @@ dependencies = [
 ]
 
 [tool.setuptools.package-data]
-talkingportrait_mlx = ["motion/assets/*.png"]
+talkingportrait_mlx = ["motion/assets/*.png", "lipsync/neural/whisper/assets/*.npy"]
 
 [project.optional-dependencies]
 dev = [

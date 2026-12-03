@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import cv2
+
 from talkingportrait_mlx.config import AppConfig
 from talkingportrait_mlx.errors import PipelineNotReadyError
 from talkingportrait_mlx.pipelines.lip_stage import LipSyncStage
@@ -35,11 +37,9 @@ class TalkingPortraitPipeline:
         if app.mode == "motion":
             return self._run_motion_only(app)
         if app.mode == "lip_only":
-            raise PipelineNotReadyError(
-                "lip_only lands in Phase 2 (MuseTalk 1.5 MLX). Use --mode motion for head motion."
-            )
+            return self._run_lip_only(app)
         raise PipelineNotReadyError(
-            "motion_lip lands in Phase 3. Use --mode motion for LivePortrait-only output."
+            "motion_lip lands in Phase 3. Use --mode motion or --mode lip_only until then."
         )
 
     def _run_motion_only(self, app: AppConfig) -> Path:
@@ -63,5 +63,39 @@ class TalkingPortraitPipeline:
                 raw_video.replace(app.output)
         else:
             raw_video.replace(app.output)
+        log.info("wrote %s", app.output)
+        return app.output
+
+    def _iter_source_rgb(self, source: Path, n: int):
+        from talkingportrait_mlx.utils.video import is_image, iter_video_bgr
+
+        if is_image(source):
+            bgr = cv2.imread(str(source), cv2.IMREAD_COLOR)
+            if bgr is None:
+                raise FileNotFoundError(f"could not read source image: {source}")
+            rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+            for _ in range(n):
+                yield rgb
+            return
+        frames = [cv2.cvtColor(f, cv2.COLOR_BGR2RGB) for f in iter_video_bgr(source)]
+        if not frames:
+            raise FileNotFoundError(f"no frames in source video: {source}")
+        for i in range(n):
+            yield frames[i % len(frames)]
+
+    def _run_lip_only(self, app: AppConfig) -> Path:
+        from talkingportrait_mlx.lipsync.audio_features import expected_frame_count, load_wav_16k
+
+        fps = app.runtime.fps
+        wav = load_wav_16k(app.audio)
+        n = min(expected_frame_count(len(wav), fps), max(1, int(app.runtime.max_seconds * fps)))
+        frames = self._iter_source_rgb(app.source, n)
+        out_frames = self.lips.refine(frames, app.audio, fps)
+        raw_video = app.output.with_name(app.output.stem + "_lip_raw.mp4")
+        write_rgb_video(out_frames, raw_video, fps)
+        self.lips.unload()
+        app.output.parent.mkdir(parents=True, exist_ok=True)
+        mux_audio(raw_video, app.audio, app.output)
+        raw_video.unlink(missing_ok=True)
         log.info("wrote %s", app.output)
         return app.output
