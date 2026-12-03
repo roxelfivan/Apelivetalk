@@ -20,6 +20,27 @@ def test_parser_driving_and_quant():
     assert args.musetalk_quant == "q8"
 
 
+def test_parser_motion_knobs():
+    parser = build_parser()
+    args = parser.parse_args(
+        [
+            "--source",
+            "a.jpg",
+            "--animation-region",
+            "pose",
+            "--driving-option",
+            "pose-friendly",
+            "--no-relative-motion",
+            "--profile",
+            "speed",
+        ]
+    )
+    assert args.animation_region == "pose"
+    assert args.driving_option == "pose-friendly"
+    assert args.relative_motion is False
+    assert args.profile == "speed"
+
+
 def test_parser_checkpoint_dir():
     parser = build_parser()
     args = parser.parse_args(["--source", "a.jpg", "--checkpoint-dir", "/tmp/ckpts"])

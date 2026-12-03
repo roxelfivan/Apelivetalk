@@ -143,13 +143,13 @@ uv run talking-portrait-ui
 - Offline Whisper: full-file 16 kHz, slice to 25 fps with 50-frame audio windows (MuseTalk 1.5 convention), not the LiveKit 5 s overlapping windower.
 - `lip_only`: landmark crop each frame (or reuse first bbox with light tracking), generate, paste.
 
-### Phase 3 — Compose `motion_lip` + blending (this PR)
+### Phase 3 — Compose `motion_lip` + blending (done)
 - Orchestrator: motion → unload → lip refine.
 - Crop from **paste-back frames** with MuseTalk bbox (not the FLP 512 crop), so mouth geometry matches UNet training.
 - Blend: `MaskProvider` with (1) landmark lower-face + Gaussian (MVP default, no extra weights), (2) optional BiSeNet later. Match TMElyralab `get_image`: expand box, keep lower `upper_boundary_ratio`, blur, composite.
 - Optional 1-Euro / EMA on bbox to reduce jitter after head motion.
 
-### Phase 4 — CLI, mux, README
+### Phase 4 — CLI, mux, README (this PR)
 - ffmpeg mux (`-shortest`, AAC).
 - `scripts/download_weights.py` for both Hub repos.
 - README: `uv sync`, ffmpeg, weight download, example commands, **expected 64 GB Mac performance**, sequential memory, Linux CI cannot run Metal.

@@ -7,7 +7,13 @@ import logging
 import sys
 from pathlib import Path
 
-from talkingportrait_mlx.config import AppConfig, load_config
+from talkingportrait_mlx.config import (
+    ANIMATION_REGIONS,
+    DRIVING_OPTIONS,
+    MLX_PROFILE_CHOICES,
+    AppConfig,
+    load_config,
+)
 from talkingportrait_mlx.errors import TalkingPortraitError
 from talkingportrait_mlx.pipelines.orchestrator import TalkingPortraitPipeline
 from talkingportrait_mlx.utils.ffmpeg import ensure_ffmpeg
@@ -46,6 +52,36 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Local folder with liveportrait_mlx/ and musetalk/ (sets TPM_CHECKPOINT_DIR)",
     )
+    parser.add_argument(
+        "--animation-region",
+        choices=list(ANIMATION_REGIONS),
+        default=None,
+        help="which driving motion to apply (default all)",
+    )
+    parser.add_argument(
+        "--driving-option",
+        choices=list(DRIVING_OPTIONS),
+        default=None,
+        help="expression-friendly (default) or pose-friendly",
+    )
+    parser.add_argument(
+        "--profile",
+        choices=list(MLX_PROFILE_CHOICES),
+        default=None,
+        help="LivePortrait MLX speed/quality profile (default quality)",
+    )
+    parser.add_argument(
+        "--relative-motion",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="relative driving motion (default on); --no-relative-motion copies absolute pose",
+    )
+    parser.add_argument(
+        "--stitching",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="stitch face back onto source shoulders (default on)",
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     return parser
 
@@ -63,6 +99,11 @@ def config_from_args(args: argparse.Namespace) -> AppConfig:
         musetalk_quant=args.musetalk_quant,
         batch_size=args.batch_size,
         checkpoint_dir=args.checkpoint_dir,
+        animation_region=args.animation_region,
+        driving_option=args.driving_option,
+        relative_motion=args.relative_motion,
+        stitching=args.stitching,
+        profile=args.profile,
     )
 
 
