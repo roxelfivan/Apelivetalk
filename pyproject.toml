@@ -1,0 +1,45 @@
+[project]
+name = "talkingportrait-mlx"
+version = "0.1.0"
+description = "Local-only talking portrait on Apple Silicon: FasterLivePortrait-MLX motion + MuseTalk 1.5 lip-sync."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [{ name = "TalkingPortraitMLX contributors" }]
+dependencies = [
+    "mlx",
+    "numpy",
+    "opencv-python",
+    "soundfile",
+    "huggingface-hub",
+    "omegaconf",
+    "safetensors",
+    "scipy",
+    "tqdm",
+    "gradio",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pyflakes",
+]
+
+[project.scripts]
+talking-portrait = "talkingportrait_mlx.cli:main"
+talking-portrait-ui = "talkingportrait_mlx.webui:main"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.uv]
+package = true

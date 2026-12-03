@@ -1,0 +1,92 @@
+"""Resolve and optionally download MLX weights into the local Hugging Face cache.
+
+Inference itself is local. Hugging Face is used only to prefetch weights.
+Set HF_HUB_OFFLINE=1 after the first download to stay fully offline.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from talkingportrait_mlx.config import AppConfig
+from talkingportrait_mlx.errors import MissingWeightsError
+from talkingportrait_mlx.utils.logging import get_logger
+
+log = get_logger("assets")
+
+DEFAULT_MOTION_REPO = "ivanfioravanti/FasterLivePortrait-MLX-weights"
+DEFAULT_MUSETALK_REPOS = {
+    "fp16": "mlx-community/MuseTalk-1.5-fp16",
+    "q8": "mlx-community/MuseTalk-1.5-q8",
+    "q4": "mlx-community/MuseTalk-1.5-q4",
+}
+
+MOTION_ALLOW_PATTERNS = (
+    "liveportrait_mlx/*.npz",
+    "JoyVASA/motion_generator/motion_generator_hubert_chinese_mlx.npz",
+    "JoyVASA/audio_encoder/hubert_chinese_mlx.npz",
+    "JoyVASA/motion_template/motion_template.pkl",
+)
+
+MUSETALK_ALLOW_PATTERNS = (
+    "unet.safetensors",
+    "vae.safetensors",
+    "whisper_encoder.safetensors",
+    "config.json",
+)
+
+
+def checkpoint_override() -> Path | None:
+    raw = os.environ.get("TPM_CHECKPOINT_DIR")
+    return Path(raw).expanduser() if raw else None
+
+
+def download_snapshot(repo_id: str, allow_patterns: tuple[str, ...], local_dir: Path | None = None) -> Path:
+    from huggingface_hub import snapshot_download
+
+    log.info("prefetch weights from Hugging Face Hub (one-time): %s", repo_id)
+    kwargs = {
+        "repo_id": repo_id,
+        "repo_type": "model",
+        "allow_patterns": list(allow_patterns),
+    }
+    if local_dir is not None:
+        kwargs["local_dir"] = str(local_dir)
+    return Path(snapshot_download(**kwargs))
+
+
+def ensure_runtime_assets(cfg: AppConfig, *, download: bool = True) -> dict[str, Path]:
+    """Return local directories for motion and MuseTalk weights.
+
+    Phase 0 only resolves paths and optionally prefetches. Weight loading happens
+    in Phase 1 (motion) and Phase 2 (lips).
+    """
+    roots: dict[str, Path] = {}
+    override = checkpoint_override()
+    motion_repo = os.environ.get("TPM_MOTION_WEIGHTS_REPO", cfg.motion.weights_repo)
+    lips_repo = os.environ.get("TPM_MUSETALK_WEIGHTS_REPO", cfg.lipsync.weights_repo)
+
+    if override is not None:
+        motion_dir = override / "liveportrait_mlx"
+        lips_dir = override / "musetalk"
+        if not motion_dir.exists() or not lips_dir.exists():
+            if not download:
+                raise MissingWeightsError(
+                    f"TPM_CHECKPOINT_DIR={override} is missing liveportrait_mlx/ or musetalk/"
+                )
+            download_snapshot(motion_repo, MOTION_ALLOW_PATTERNS, local_dir=override)
+            download_snapshot(lips_repo, MUSETALK_ALLOW_PATTERNS, local_dir=lips_dir)
+        roots["motion"] = override
+        roots["lipsync"] = lips_dir
+        return roots
+
+    if not download:
+        raise MissingWeightsError(
+            "Weights are not downloaded yet. Run `uv run python scripts/download_weights.py` "
+            "once (requires network), then set HF_HUB_OFFLINE=1 for fully local runs."
+        )
+
+    roots["motion"] = download_snapshot(motion_repo, MOTION_ALLOW_PATTERNS)
+    roots["lipsync"] = download_snapshot(lips_repo, MUSETALK_ALLOW_PATTERNS)
+    return roots

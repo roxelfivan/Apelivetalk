@@ -1,1 +1,91 @@
-# Apelivetalk
+# TalkingPortraitMLX
+
+Local-only talking portrait for **Apple Silicon**: FasterLivePortrait-MLX head/expression motion plus MuseTalk 1.5 MLX lip-sync. Inference uses **MLX** on your Mac. There is no cloud generation API.
+
+Phase 0 (this tree) is the project scaffold: config, CLI, localhost UI shell, weight-download script, and the architecture plan. Motion and lip-sync models are wired in later phases. See [docs/PLAN.md](docs/PLAN.md).
+
+## Local-only
+
+| What | Where it runs |
+| --- | --- |
+| Face detect, motion, lip-sync, blending, mux | Your Mac (MLX + ffmpeg) |
+| Gradio UI | `http://127.0.0.1:7860` (`share=False`) |
+| Hugging Face | **Weight download only**, once, into the local cache |
+
+After weights are cached:
+
+```shell
+export HF_HUB_OFFLINE=1
+```
+
+## Requirements
+
+- Apple Silicon Mac (M-series). **64 GB unified memory preferred.**
+- macOS, Python 3.11+, [ffmpeg](https://ffmpeg.org/), [uv](https://docs.astral.sh/uv/).
+- Linux/CI can load config and run unit tests; it cannot run Metal MLX inference.
+
+```shell
+brew install ffmpeg uv
+uv sync
+```
+
+## Weights (prefetch, then stay offline)
+
+```shell
+uv run python scripts/download_weights.py
+# optional quantized MuseTalk UNet:
+uv run python scripts/download_weights.py --skip-motion --musetalk-quant q8
+```
+
+- Motion: `ivanfioravanti/FasterLivePortrait-MLX-weights`
+- Lips: `mlx-community/MuseTalk-1.5-fp16` (or `q8` / `q4`)
+
+Override the cache with `TPM_CHECKPOINT_DIR`.
+
+## CLI
+
+```shell
+uv run talking-portrait \
+  --source portrait.jpg \
+  --audio speech.wav \
+  --mode motion_lip \
+  --output results/output.mp4
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--source` | Image or short video |
+| `--audio` | WAV/MP3 (required for `lip_only`; used for lips in `motion_lip`) |
+| `--driving` | Driving video for head motion |
+| `--mode` | `motion_lip` (default) \| `lip_only` \| `motion` (debug) |
+| `--musetalk-quant` | `fp16` \| `q8` \| `q4` |
+| `--config` | YAML overlay (default `configs/default.yaml`) |
+
+Phase 0 validates inputs and ffmpeg, then exits until Phases 1–3 implement the pipeline.
+
+## Localhost UI
+
+```shell
+uv run talking-portrait-ui
+```
+
+Open [http://127.0.0.1:7860](http://127.0.0.1:7860). The server binds **127.0.0.1** and does not create a public Gradio share link.
+
+## Expected performance (64 GB Mac, later phases)
+
+Approximate, from upstream MLX ports — not measured in Phase 0:
+
+- MuseTalk fp16: ~30+ generated 256² faces/s at batch 8, ~7 GB peak.
+- LivePortrait motion: sequential load, then unload before MuseTalk; keep peak under ~20–25 GB.
+- Comfortable clip length: 10–60 seconds.
+
+## Tests
+
+```shell
+uv sync --extra dev
+uv run pytest -q
+```
+
+## License
+
+Code: MIT. Adapted motion/lip-sync code and **models** keep their own licenses. See [NOTICE.md](NOTICE.md).
