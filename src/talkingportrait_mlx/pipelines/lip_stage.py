@@ -14,9 +14,10 @@ import numpy as np
 
 from talkingportrait_mlx.assets import locate_musetalk_dir, maybe_landmark_npz
 from talkingportrait_mlx.config import AppConfig
-from talkingportrait_mlx.face.blend import paste_back
 from talkingportrait_mlx.face.crop import FaceCropper
 from talkingportrait_mlx.face.detect import FaceDetector
+from talkingportrait_mlx.face.mask import get_mask_provider
+from talkingportrait_mlx.face.smooth import BBoxEMA
 from talkingportrait_mlx.utils.logging import get_logger
 
 log = get_logger("lips")
@@ -28,6 +29,8 @@ class LipSyncStage:
         self._pipe = None
         self._cropper = FaceCropper(size=cfg.lipsync.patch_size)
         self._detector: FaceDetector | None = None
+        self._mask = get_mask_provider(cfg.blend.mask)
+        self._bbox_ema = BBoxEMA(alpha=0.65)
 
     def _ensure_pipe(self):
         if self._pipe is not None:
@@ -76,7 +79,20 @@ class LipSyncStage:
             else:
                 bgr = rgb
             lm = self._detector.landmarks(bgr) if self._detector else None
-            patch, bbox = self._cropper.crop(bgr, lm)
+            patch, raw_box = self._cropper.crop(bgr, lm)
+            bbox = self._bbox_ema.update(raw_box) or raw_box
+            if bbox != raw_box:
+                x1, y1, x2, y2 = bbox
+                h, w = bgr.shape[:2]
+                x0, y0 = max(0, x1), max(0, y1)
+                x1c, y1c = min(w, x2), min(h, y2)
+                if x1c > x0 and y1c > y0:
+                    patch = cv2.resize(
+                        bgr[y0:y1c, x0:x1c],
+                        (self._cropper.size, self._cropper.size),
+                        interpolation=cv2.INTER_AREA,
+                    )
+                    bbox = (x0, y0, x1c, y1c)
             lat = self._pipe.get_latents_for_unet(patch)
             latents.append(lat)
             bboxes.append(bbox)
@@ -91,7 +107,7 @@ class LipSyncStage:
             batch_size=batch,
         )
         for i in range(n):
-            blended = paste_back(
+            blended = self._mask.composite(
                 bases[i],
                 faces[i],
                 bboxes[i],
@@ -103,6 +119,7 @@ class LipSyncStage:
     def unload(self) -> None:
         self._pipe = None
         self._detector = None
+        self._bbox_ema.reset()
         try:
             import mlx.core as mx
 

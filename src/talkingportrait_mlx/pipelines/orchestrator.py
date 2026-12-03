@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
+import gc
 from pathlib import Path
 
 import cv2
 
 from talkingportrait_mlx.config import AppConfig
-from talkingportrait_mlx.errors import PipelineNotReadyError
 from talkingportrait_mlx.pipelines.lip_stage import LipSyncStage
 from talkingportrait_mlx.pipelines.motion_stage import MotionStage
-from talkingportrait_mlx.utils.ffmpeg import ensure_ffmpeg, mux_audio
+from talkingportrait_mlx.utils.ffmpeg import ensure_ffmpeg, extract_audio_wav, mux_audio
 from talkingportrait_mlx.utils.logging import get_logger
-from talkingportrait_mlx.utils.video import is_video, video_fps, write_rgb_video
+from talkingportrait_mlx.utils.video import is_video, iter_video_bgr, video_fps, write_rgb_video
 
 log = get_logger("pipeline")
 
@@ -38,9 +38,9 @@ class TalkingPortraitPipeline:
             return self._run_motion_only(app)
         if app.mode == "lip_only":
             return self._run_lip_only(app)
-        raise PipelineNotReadyError(
-            "motion_lip lands in Phase 3. Use --mode motion or --mode lip_only until then."
-        )
+        if app.mode == "motion_lip":
+            return self._run_motion_lip(app)
+        raise ValueError(f"unknown mode: {app.mode}")
 
     def _run_motion_only(self, app: AppConfig) -> Path:
         fps = app.runtime.fps
@@ -67,7 +67,7 @@ class TalkingPortraitPipeline:
         return app.output
 
     def _iter_source_rgb(self, source: Path, n: int):
-        from talkingportrait_mlx.utils.video import is_image, iter_video_bgr
+        from talkingportrait_mlx.utils.video import is_image
 
         if is_image(source):
             bgr = cv2.imread(str(source), cv2.IMREAD_COLOR)
@@ -83,6 +83,19 @@ class TalkingPortraitPipeline:
         for i in range(n):
             yield frames[i % len(frames)]
 
+    def _iter_video_rgb(self, path: Path):
+        for bgr in iter_video_bgr(path):
+            yield cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+
+    def _speech_audio(self, app: AppConfig) -> Path:
+        if app.audio is not None:
+            return app.audio
+        if app.driving is None:
+            raise ValueError("motion_lip needs --audio or a driving clip with an audio track")
+        wav = app.output.with_name(app.output.stem + "_from_driving.wav")
+        log.info("extracting speech from driving video %s", app.driving)
+        return extract_audio_wav(app.driving, wav)
+
     def _run_lip_only(self, app: AppConfig) -> Path:
         from talkingportrait_mlx.lipsync.audio_features import expected_frame_count, load_wav_16k
 
@@ -97,5 +110,30 @@ class TalkingPortraitPipeline:
         app.output.parent.mkdir(parents=True, exist_ok=True)
         mux_audio(raw_video, app.audio, app.output)
         raw_video.unlink(missing_ok=True)
+        log.info("wrote %s", app.output)
+        return app.output
+
+    def _run_motion_lip(self, app: AppConfig) -> Path:
+        fps = app.runtime.fps
+        if app.driving is not None and is_video(app.driving):
+            fps = int(round(video_fps(app.driving, default=float(fps)))) or fps
+        speech = self._speech_audio(app)
+        log.info("motion_lip: LivePortrait paste-back, then unload, then MuseTalk on those frames")
+        motion_frames = self.motion.generate_frames(app.driving, app.audio, fps)
+        motion_raw = app.output.with_name(app.output.stem + "_motion_raw.mp4")
+        write_rgb_video(motion_frames, motion_raw, fps)
+        self.motion.unload()
+        gc.collect()
+        lip_frames = self.lips.refine(self._iter_video_rgb(motion_raw), speech, fps)
+        lip_raw = app.output.with_name(app.output.stem + "_lip_raw.mp4")
+        write_rgb_video(lip_frames, lip_raw, fps)
+        self.lips.unload()
+        gc.collect()
+        app.output.parent.mkdir(parents=True, exist_ok=True)
+        mux_audio(lip_raw, speech, app.output)
+        lip_raw.unlink(missing_ok=True)
+        motion_raw.unlink(missing_ok=True)
+        if speech != app.audio:
+            speech.unlink(missing_ok=True)
         log.info("wrote %s", app.output)
         return app.output

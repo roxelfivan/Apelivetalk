@@ -136,14 +136,14 @@ uv run talking-portrait-ui
 - Wrapper emits paste-back RGB frames; `--mode motion` writes video. **No automatic multi-GB weight download.**
 - CLI `--mode motion` for LivePortrait-only output (debug / standalone).
 
-### Phase 2 — Lip-sync neural + `lip_only` (this PR)
+### Phase 2 — Lip-sync neural + `lip_only` (done)
 - Vendor fusion-mlx **MuseTalk neural subtree only** (UNet/VAE/Whisper + `MuseTalkPipeline.get_latents_for_unet` / `generate_faces`), retarget `from_pretrained` to:
   - `mlx-community/MuseTalk-1.5-fp16` (default)
   - `…-q8` / `…-q4` via config
 - Offline Whisper: full-file 16 kHz, slice to 25 fps with 50-frame audio windows (MuseTalk 1.5 convention), not the LiveKit 5 s overlapping windower.
 - `lip_only`: landmark crop each frame (or reuse first bbox with light tracking), generate, paste.
 
-### Phase 3 — Compose `motion_lip` + blending
+### Phase 3 — Compose `motion_lip` + blending (this PR)
 - Orchestrator: motion → unload → lip refine.
 - Crop from **paste-back frames** with MuseTalk bbox (not the FLP 512 crop), so mouth geometry matches UNet training.
 - Blend: `MaskProvider` with (1) landmark lower-face + Gaussian (MVP default, no extra weights), (2) optional BiSeNet later. Match TMElyralab `get_image`: expand box, keep lower `upper_boundary_ratio`, blur, composite.

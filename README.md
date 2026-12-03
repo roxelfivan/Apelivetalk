@@ -2,7 +2,7 @@
 
 Local-only talking portrait for **Apple Silicon**: FasterLivePortrait-MLX head/expression motion plus MuseTalk 1.5 MLX lip-sync. Inference uses **MLX** on your Mac. There is no cloud generation API.
 
-**Phase 2** adds MuseTalk 1.5 MLX `lip_only` (local weights only). `--mode motion` is LivePortrait; `--mode motion_lip` (compose) is Phase 3. See [docs/PLAN.md](docs/PLAN.md).
+**Phase 3** composes `--mode motion_lip`: LivePortrait paste-back, unload motion weights, then MuseTalk on those frames. `--mode motion` and `--mode lip_only` remain available. See [docs/PLAN.md](docs/PLAN.md).
 
 **Weights are not downloaded automatically** (they are multi-GB). Prefetch only when you choose to, on a Mac:
 
@@ -60,6 +60,7 @@ Override the cache with `TPM_CHECKPOINT_DIR`.
 ```shell
 uv run talking-portrait \
   --source portrait.jpg \
+  --driving driving.mp4 \
   --audio speech.wav \
   --mode motion_lip \
   --output results/output.mp4
@@ -74,7 +75,7 @@ uv run talking-portrait \
 | `--musetalk-quant` | `fp16` \| `q8` \| `q4` |
 | `--config` | YAML overlay (default `configs/default.yaml`) |
 
-`--mode motion` runs LivePortrait paste-back. `--mode lip_only` runs MuseTalk on a static/source video. `--mode motion_lip` waits for Phase 3.
+`--mode motion` is LivePortrait only. `--mode lip_only` is MuseTalk on a still/source video. `--mode motion_lip` (default) runs motion, unloads, then lip-sync. Needs local FLP **and** MuseTalk weights. 64 GB unified memory preferred so both stages fit sequentially (~20–25 GB peak).
 
 ```shell
 uv run talking-portrait \
