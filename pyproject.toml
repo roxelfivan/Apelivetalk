@@ -18,7 +18,12 @@ dependencies = [
     "tqdm",
     "gradio",
     "pyyaml",
+    "scikit-image",
+    "ffmpeg-python",
 ]
+
+[tool.setuptools.package-data]
+talkingportrait_mlx = ["motion/assets/*.png"]
 
 [project.optional-dependencies]
 dev = [
