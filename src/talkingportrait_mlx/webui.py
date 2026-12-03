@@ -83,93 +83,179 @@ PROFILE_LABELS = {
     "custom": "Custom",
 }
 
-# Design tokens from UI/UX Pro Max (minimal dark tool palette).
+# Tokens aligned with Apehealth (https://apehealth.vercel.app).
+_FONT_HEAD = (
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2'
+    "?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700"
+    '&family=Fraunces:opsz,wght@9..144,400;9..144,600&display=swap">'
+)
 _APP_CSS = """
 :root {
-  --color-primary: #EC4899;
-  --color-accent: #2563EB;
-  --color-on-accent: #FFFFFF;
-  --color-background: #0F172A;
-  --color-foreground: #F8FAFC;
-  --color-card: #192134;
-  --color-muted: #201A32;
-  --color-muted-foreground: #94A3B8;
-  --color-border: rgba(255,255,255,0.12);
-  --color-destructive: #DC2626;
-  --color-ring: #EC4899;
-  color-scheme: dark;
+  --background: #f4efe4;
+  --foreground: #1a1611;
+  --card: #fffdf8;
+  --chip: #efe6d6;
+  --field: #fffdf8;
+  --line: #d7ccba;
+  --muted: #564c3f;
+  --accent: #d89612;
+  --accent-ink: #23180a;
+  --ok: #246338;
+  --over: #b14228;
+  --ring: #b57a0c;
+  color-scheme: light;
 }
 html, body, .gradio-container, .gradio-container.gradio-container {
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-  background: var(--color-background) !important;
-  color: var(--color-foreground) !important;
-  color-scheme: dark;
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  background:
+    radial-gradient(1100px 520px at 8% -12%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 55%),
+    var(--background) !important;
+  color: var(--foreground) !important;
 }
 .gradio-container {
   max-width: 1180px !important;
   min-width: min(100%, 1180px) !important;
   width: 100% !important;
   margin: 0 auto;
+  padding-top: 8px;
 }
-.hero-title, .hero-title h1, .hero-title p, .hero-title span {
-  color: var(--color-foreground) !important;
-  font-size: 1.75rem;
-  font-weight: 650;
+.app-header { margin: 8px 0 16px; }
+.eyebrow {
+  margin: 0 0 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.app-header h1 {
+  font-family: Fraunces, "Times New Roman", serif;
+  font-size: 2.1rem;
+  font-weight: 400;
   letter-spacing: -0.02em;
-  max-inline-size: 28ch;
+  color: var(--foreground);
+  margin: 0 0 8px;
   text-wrap: balance;
-  margin-bottom: 4px;
 }
 .hero-sub, .hero-sub p, .hero-sub span {
-  color: var(--color-muted-foreground) !important;
+  color: var(--muted) !important;
   max-width: 62ch;
   line-height: 1.5;
+  margin: 0;
 }
-.step-label, .step-label p, .step-label span {
-  color: var(--color-foreground) !important;
-  font-weight: 600;
-  margin: 8px 0 4px;
+.step-label, .step-label p, .step-label span, .step-label strong {
+  font-family: "DM Sans", ui-sans-serif, sans-serif !important;
+  font-size: 0.75rem !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted) !important;
+  margin: 16px 0 8px;
 }
 .banner-ok, .banner-warn, .error-summary {
-  border-radius: 10px;
-  padding: 12px 14px;
+  border-radius: 16px;
+  padding: 14px 16px;
   line-height: 1.45;
-  color: var(--color-foreground);
 }
-.banner-ok { background: #132337; border: 1px solid rgba(37,99,235,0.45); }
-.banner-warn { background: #2A1B28; border: 1px solid rgba(236,72,153,0.45); }
+.banner-ok {
+  background: var(--chip);
+  border: 1px solid var(--line);
+  color: var(--ok);
+}
+.banner-warn {
+  background: var(--chip);
+  border: 1px solid var(--line);
+  color: var(--foreground);
+}
 .error-summary {
-  background: #3F1212;
-  border: 1px solid var(--color-destructive);
-  color: #FEE2E2;
+  background: color-mix(in srgb, var(--over) 8%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--over) 40%, var(--line));
+  color: var(--over);
 }
-button.primary, .cta-btn button {
-  min-height: 44px;
-  background: var(--color-accent) !important;
-  color: var(--color-on-accent) !important;
+button, .cta-btn button, .secondary button {
+  min-height: 48px !important;
+  border-radius: 9999px !important;
+  font-weight: 600 !important;
+  font-family: "DM Sans", ui-sans-serif, sans-serif !important;
 }
-button.secondary { min-height: 44px; }
+button.primary, .cta-btn button, .gradio-container .primary {
+  background: var(--accent) !important;
+  color: var(--accent-ink) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+button.secondary, .gradio-container .secondary {
+  background: var(--card) !important;
+  color: var(--foreground) !important;
+  border: 1px solid var(--line) !important;
+}
+.gradio-container .block {
+  overflow: visible !important;
+}
+.gradio-container .block:has(.md),
+.gradio-container .block:has(.html-container),
+.gradio-container .block:has(.prose) {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 4px 2px !important;
+}
 .gradio-container label,
 .gradio-container .label-wrap span,
 .gradio-container .block-label,
 .gradio-container .block-title {
-  color: #93C5FD !important;
+  color: var(--muted) !important;
+  background: transparent !important;
+  font-weight: 600 !important;
 }
 .gradio-container code {
-  background: #1E293B !important;
-  color: #F8FAFC !important;
+  background: var(--chip) !important;
+  color: var(--foreground) !important;
+  border-radius: 8px;
+  padding: 0.1em 0.4em;
+}
+.gradio-container .tab-nav,
+.gradio-container [role="tablist"] {
+  background: var(--chip) !important;
+  border-radius: 9999px !important;
+  padding: 4px !important;
+  border: 0 !important;
+  width: fit-content;
+  gap: 4px;
+}
+.gradio-container .tab-nav button,
+.gradio-container button[role="tab"] {
+  border-radius: 9999px !important;
+  min-height: 40px !important;
+  color: var(--foreground) !important;
+  background: transparent !important;
+  border: 0 !important;
 }
 .gradio-container .tab-nav button.selected,
 .gradio-container button[role="tab"][aria-selected="true"] {
-  color: #93C5FD !important;
+  background: var(--accent) !important;
+  color: var(--accent-ink) !important;
 }
-.gradio-container .svelte-1hfxr5g,
-.gradio-container input[type="radio"] + span,
-.gradio-container .wrap label {
-  color: #F8FAFC !important;
+.gradio-container input,
+.gradio-container textarea,
+.gradio-container .wrap {
+  color: var(--foreground) !important;
+}
+.gradio-container input[type="text"],
+.gradio-container textarea {
+  background: var(--field) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 16px !important;
+}
+.gradio-container fieldset label,
+.gradio-container .form > .wrap:has(input[type="radio"]) label {
+  background: var(--chip) !important;
+  color: var(--foreground) !important;
+  border-radius: 9999px !important;
 }
 :focus-visible {
-  outline: 2px solid var(--color-ring) !important;
+  outline: 2px solid var(--ring) !important;
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -525,33 +611,51 @@ def iter_generate(
 def _theme():
     import gradio as gr
 
+    amber = gr.themes.Color(
+        c50="#fbf6ea",
+        c100="#efe6d6",
+        c200="#e8d4a8",
+        c300="#e0bc6a",
+        c400="#d89612",
+        c500="#d89612",
+        c600="#b57a0c",
+        c700="#8a5d0a",
+        c800="#5c3e08",
+        c900="#23180a",
+        c950="#1a1611",
+        name="ape_amber",
+    )
     theme = gr.themes.Soft(
-        primary_hue="blue",
-        secondary_hue="pink",
-        neutral_hue="slate",
-        font=gr.themes.GoogleFont("Inter"),
+        primary_hue=amber,
+        secondary_hue="stone",
+        neutral_hue="stone",
+        font=gr.themes.GoogleFont("DM Sans"),
+        font_mono=gr.themes.GoogleFont("DM Sans"),
     )
     extras = {
-        "body_background_fill": "#0F172A",
-        "body_text_color": "#F8FAFC",
-        "background_fill_primary": "#0F172A",
-        "background_fill_secondary": "#192134",
-        "block_background_fill": "#192134",
-        "block_label_background_fill": "#1E293B",
-        "block_label_text_color": "#93C5FD",
-        "block_title_text_color": "#F8FAFC",
-        "block_info_text_color": "#94A3B8",
-        "border_color_primary": "#334155",
-        "button_primary_background_fill": "#2563EB",
-        "button_primary_text_color": "#FFFFFF",
-        "button_secondary_background_fill": "#334155",
-        "button_secondary_text_color": "#F8FAFC",
-        "input_background_fill": "#1E293B",
-        "checkbox_background_color": "#1E293B",
-        "checkbox_label_background_fill": "#1E293B",
-        "checkbox_label_text_color": "#F8FAFC",
-        "checkbox_label_background_fill_selected": "#2563EB",
-        "checkbox_label_text_color_selected": "#FFFFFF",
+        "body_background_fill": "#f4efe4",
+        "body_text_color": "#1a1611",
+        "background_fill_primary": "#f4efe4",
+        "background_fill_secondary": "#efe6d6",
+        "block_background_fill": "#fffdf8",
+        "block_label_background_fill": "#efe6d6",
+        "block_label_text_color": "#564c3f",
+        "block_title_text_color": "#1a1611",
+        "block_info_text_color": "#564c3f",
+        "border_color_primary": "#d7ccba",
+        "button_primary_background_fill": "#d89612",
+        "button_primary_text_color": "#23180a",
+        "button_secondary_background_fill": "#fffdf8",
+        "button_secondary_text_color": "#1a1611",
+        "input_background_fill": "#fffdf8",
+        "checkbox_background_color": "#fffdf8",
+        "checkbox_label_background_fill": "#efe6d6",
+        "checkbox_label_text_color": "#1a1611",
+        "checkbox_label_background_fill_selected": "#d89612",
+        "checkbox_label_text_color_selected": "#23180a",
+        "button_large_radius": "9999px",
+        "button_small_radius": "9999px",
+        "block_radius": "24px",
     }
     dark = {f"{key}_dark": value for key, value in extras.items()}
     try:
@@ -569,8 +673,22 @@ def _gradio_major() -> int:
     return int(str(gr.__version__).split(".")[0])
 
 
+_FORCE_LIGHT_JS = """
+() => {
+  const root = document.documentElement;
+  const lock = () => {
+    root.classList.remove("dark");
+    root.style.colorScheme = "light";
+    if (document.body) document.body.style.colorScheme = "light";
+  };
+  lock();
+  new MutationObserver(lock).observe(root, { attributes: true, attributeFilter: ["class"] });
+}
+"""
+
+
 def _style_kwargs() -> dict:
-    return {"theme": _theme(), "css": _APP_CSS}
+    return {"theme": _theme(), "css": _APP_CSS, "head": _FONT_HEAD, "js": _FORCE_LIGHT_JS}
 
 
 def build_app():
@@ -595,11 +713,13 @@ def build_app():
         blocks_kwargs.update(_style_kwargs())
     with gr.Blocks(**blocks_kwargs) as demo:
         info_state = gr.State(start_info)
-        gr.Markdown("# TalkingPortraitMLX", elem_classes=["hero-title"])
-        gr.Markdown(
-            "Local talking portrait on this Mac. Nothing is uploaded to a server. "
-            "Add a face, speech, and (for head motion) a driving clip, then generate.",
-            elem_classes=["hero-sub"],
+        gr.HTML(
+            '<div class="app-header">'
+            '<p class="eyebrow">Local · stays on this Mac</p>'
+            "<h1>TalkingPortraitMLX</h1>"
+            '<p class="hero-sub">Add a face, speech, and (for head motion) a driving clip. '
+            "Nothing is uploaded to a server.</p>"
+            "</div>"
         )
         banner = gr.HTML(banner_markdown("motion_lip", start_info))
 
@@ -607,8 +727,8 @@ def build_app():
             with gr.Tab("Create", id="create"):
                 with gr.Row():
                     with gr.Column(scale=5):
-                        form_errors = gr.HTML("")
-                        gr.Markdown("**1. Choose what moves**", elem_classes=["step-label"])
+                        form_errors = gr.HTML("", visible=False)
+                        gr.Markdown("1 · Choose what moves", elem_classes=["step-label"])
                         mode = gr.Radio(
                             choices=list(MODE_CHOICES),
                             value="motion_lip",
@@ -616,7 +736,7 @@ def build_app():
                             info="There is no text prompt. Motion comes from the files you add.",
                         )
                         mode_help = gr.Markdown(mode_help_text("motion_lip"))
-                        gr.Markdown("**2. Add media**", elem_classes=["step-label"])
+                        gr.Markdown("2 · Add media", elem_classes=["step-label"])
                         source = gr.File(
                             label=field_label("Portrait image or video", req0["source"]),
                             file_types=[".jpg", ".jpeg", ".png", ".webp", ".bmp", ".mp4", ".mov", ".mkv", ".webm"],
@@ -667,7 +787,7 @@ def build_app():
                                     precision=0,
                                 )
                             output = gr.Textbox(value="results/output.mp4", label="Save video as")
-                        gr.Markdown("**3. Generate on this Mac**", elem_classes=["step-label"])
+                        gr.Markdown("3 · Generate on this Mac", elem_classes=["step-label"])
                         run = gr.Button("Generate", variant="primary", elem_classes=["cta-btn"])
                     with gr.Column(scale=5):
                         video = gr.Video(label="Result")
@@ -790,7 +910,14 @@ def build_app():
             )
             if problems:
                 summary = error_summary_markdown(problems)
-                yield None, 0, "", "There is a problem — see the list on the left.", summary, gr.update(interactive=True)
+                yield (
+                    None,
+                    0,
+                    "",
+                    "There is a problem — see the list on the left.",
+                    gr.update(value=summary, visible=True),
+                    gr.update(interactive=True),
+                )
                 return
             for video_path, pct, log_text, st in iter_generate(
                 source_f,
@@ -814,7 +941,14 @@ def build_app():
                     if str(st).startswith("Failed:")
                     else ""
                 )
-                yield video_path, pct, log_text, st, err_html, gr.update(interactive=not busy)
+                yield (
+                    video_path,
+                    pct,
+                    log_text,
+                    st,
+                    gr.update(value=err_html, visible=bool(err_html)),
+                    gr.update(interactive=not busy),
+                )
 
         mode.change(
             _on_mode,
