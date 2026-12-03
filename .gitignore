@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Tools
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+uv.lock
+
+# Models and outputs (downloaded locally)
+checkpoints/
+weights/
+results/
+outputs/
+*.mp4
+*.wav
+*.mp3
+!assets/**/*.mp4
+!assets/**/*.wav
+
+# Hugging Face / MLX caches
+.cache/
+.huggingface/
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local env
+.env
+.env.local
