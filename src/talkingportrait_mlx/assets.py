@@ -43,8 +43,14 @@ def checkpoint_override() -> Path | None:
     return Path(raw).expanduser() if raw else None
 
 
-def download_snapshot(repo_id: str, allow_patterns: tuple[str, ...], local_dir: Path | None = None) -> Path:
-    """Explicit prefetch used only by scripts/download_weights.py."""
+def download_snapshot(
+    repo_id: str,
+    allow_patterns: tuple[str, ...],
+    local_dir: Path | None = None,
+    *,
+    tqdm_class=None,
+) -> Path:
+    """Explicit prefetch used by scripts/download_weights.py and the UI download button."""
     from huggingface_hub import snapshot_download
 
     log.info("prefetch weights from Hugging Face Hub (one-time): %s", repo_id)
@@ -52,10 +58,20 @@ def download_snapshot(repo_id: str, allow_patterns: tuple[str, ...], local_dir: 
         "repo_id": repo_id,
         "repo_type": "model",
         "allow_patterns": list(allow_patterns),
+        "max_workers": 1,
     }
     if local_dir is not None:
-        kwargs["local_dir"] = str(local_dir)
-    return Path(snapshot_download(**kwargs))
+        dest = Path(local_dir)
+        dest.mkdir(parents=True, exist_ok=True)
+        kwargs["local_dir"] = str(dest)
+    if tqdm_class is not None:
+        kwargs["tqdm_class"] = tqdm_class
+    try:
+        return Path(snapshot_download(**kwargs))
+    except TypeError:
+        kwargs.pop("tqdm_class", None)
+        kwargs.pop("max_workers", None)
+        return Path(snapshot_download(**kwargs))
 
 
 def locate_musetalk_dir(cfg: AppConfig) -> Path:

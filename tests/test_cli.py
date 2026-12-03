@@ -18,3 +18,9 @@ def test_parser_driving_and_quant():
     )
     assert args.driving.name == "d.mp4"
     assert args.musetalk_quant == "q8"
+
+
+def test_parser_checkpoint_dir():
+    parser = build_parser()
+    args = parser.parse_args(["--source", "a.jpg", "--checkpoint-dir", "/tmp/ckpts"])
+    assert str(args.checkpoint_dir).endswith("ckpts")
