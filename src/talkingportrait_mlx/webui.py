@@ -9,7 +9,12 @@ import sys
 import threading
 from pathlib import Path
 
-from talkingportrait_mlx.config import load_config
+from talkingportrait_mlx.config import (
+    ANIMATION_REGIONS,
+    DRIVING_OPTIONS,
+    MLX_PROFILE_CHOICES,
+    load_config,
+)
 from talkingportrait_mlx.errors import PipelineNotReadyError, TalkingPortraitError
 from talkingportrait_mlx.pipelines.orchestrator import TalkingPortraitPipeline
 from talkingportrait_mlx.utils.ffmpeg import ensure_ffmpeg
@@ -26,6 +31,16 @@ from talkingportrait_mlx.weights_store import (
 
 log = get_logger("webui")
 
+_STAGE_HINTS = (
+    ("unloading LivePortrait", 55),
+    ("loading MuseTalk", 65),
+    ("motion_lip:", 20),
+    ("loading FasterLivePortrait", 25),
+    ("extracting speech", 15),
+    ("wrote ", 95),
+    ("local run:", 10),
+)
+
 
 def _as_path(value) -> Path | None:
     if value is None or value == "":
@@ -36,7 +51,28 @@ def _as_path(value) -> Path | None:
     return Path(name) if name else None
 
 
-def _generate(
+def _guess_pct(message: str, current: int) -> int:
+    lower = message.lower()
+    for needle, pct in _STAGE_HINTS:
+        if needle.lower() in lower:
+            return max(current, pct)
+    return current
+
+
+class _QueueLogHandler(logging.Handler):
+    def __init__(self, events: queue.Queue):
+        super().__init__(level=logging.INFO)
+        self.events = events
+        self.setFormatter(logging.Formatter("%(levelname)s [%(name)s] %(message)s"))
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            self.events.put(("log", self.format(record)))
+        except Exception:
+            pass
+
+
+def run_pipeline(
     source,
     audio,
     driving,
@@ -44,11 +80,25 @@ def _generate(
     output: str,
     quant: str,
     checkpoint_dir: str,
+    *,
+    animation_region: str | None = None,
+    driving_option: str | None = None,
+    relative_motion: bool | None = None,
+    stitching: bool | None = None,
+    profile: str | None = None,
+    fps: int | None = None,
+    max_seconds: int | None = None,
 ):
     folder = (checkpoint_dir or "").strip()
     if folder:
         apply_checkpoint_dir(folder)
-        save_settings(checkpoint_dir=str(Path(folder).expanduser()), quant=quant)
+        save_settings(
+            checkpoint_dir=str(Path(folder).expanduser()),
+            quant=quant,
+            animation_region=animation_region,
+            driving_option=driving_option,
+            profile=profile,
+        )
     cfg = load_config(
         None,
         source=source,
@@ -58,16 +108,18 @@ def _generate(
         mode=mode,
         musetalk_quant=quant,
         checkpoint_dir=folder or None,
+        animation_region=animation_region,
+        driving_option=driving_option,
+        relative_motion=relative_motion,
+        stitching=stitching,
+        profile=profile,
+        fps=fps,
+        max_seconds=max_seconds,
     )
-    try:
-        cfg.validate_inputs()
-        ensure_ffmpeg()
-        TalkingPortraitPipeline(cfg).run()
-    except PipelineNotReadyError as exc:
-        return None, str(exc)
-    except (TalkingPortraitError, FileNotFoundError, ValueError) as exc:
-        return None, str(exc)
-    return str(cfg.output), "done"
+    cfg.validate_inputs()
+    ensure_ffmpeg()
+    TalkingPortraitPipeline(cfg).run()
+    return str(cfg.output)
 
 
 def iter_download_progress(folder: str, motion: bool, musetalk: bool, quant: str):
@@ -112,6 +164,90 @@ def iter_download_progress(folder: str, motion: bool, musetalk: bool, quant: str
         return
 
 
+def iter_generate(
+    source,
+    audio,
+    driving,
+    mode: str,
+    output: str,
+    quant: str,
+    checkpoint_dir: str,
+    animation_region: str,
+    driving_option: str,
+    relative_motion: bool,
+    stitching: bool,
+    profile: str,
+    fps: float | int,
+    max_seconds: float | int,
+):
+    """Yield (video, percent, log_text, status) while the local pipeline runs."""
+    events: queue.Queue = queue.Queue()
+    handler = _QueueLogHandler(events)
+    root = logging.getLogger()
+    prev_level = root.level
+    if root.level > logging.INFO or root.level == logging.NOTSET:
+        root.setLevel(logging.INFO)
+    root.addHandler(handler)
+    pkg = logging.getLogger("talkingportrait_mlx")
+    pkg.addHandler(handler)
+    lines: list[str] = []
+
+    def worker() -> None:
+        try:
+            path = run_pipeline(
+                _as_path(source),
+                _as_path(audio),
+                _as_path(driving),
+                mode,
+                output,
+                quant,
+                checkpoint_dir,
+                animation_region=animation_region,
+                driving_option=driving_option,
+                relative_motion=bool(relative_motion),
+                stitching=bool(stitching),
+                profile=profile,
+                fps=int(fps) if fps else None,
+                max_seconds=int(max_seconds) if max_seconds else None,
+            )
+            events.put(("ok", path))
+        except (PipelineNotReadyError, TalkingPortraitError, FileNotFoundError, ValueError) as exc:
+            events.put(("err", str(exc)))
+        except Exception as exc:  # noqa: BLE001
+            log.exception("generate failed")
+            events.put(("err", str(exc)))
+
+    threading.Thread(target=worker, daemon=True).start()
+    pct = 5
+    status = "Running locally (this can take several minutes)…"
+    lines.append(status)
+    yield None, pct, "\n".join(lines), status
+    while True:
+        try:
+            item = events.get(timeout=0.25)
+        except queue.Empty:
+            yield None, pct, "\n".join(lines[-80:]), status
+            continue
+        kind = item[0]
+        if kind == "log":
+            lines.append(item[1])
+            pct = _guess_pct(item[1], pct)
+            status = item[1]
+            yield None, pct, "\n".join(lines[-80:]), status
+            continue
+        pkg.removeHandler(handler)
+        root.removeHandler(handler)
+        root.setLevel(prev_level)
+        if kind == "ok":
+            lines.append("done")
+            yield item[1], 100, "\n".join(lines[-80:]), "done"
+            return
+        err = f"Failed: {item[1]}"
+        lines.append(err)
+        yield None, pct, "\n".join(lines[-80:]), err
+        return
+
+
 def build_app():
     import gradio as gr
 
@@ -124,6 +260,7 @@ def build_app():
     )
     apply_checkpoint_dir(start_dir)
     start_info = inspect_checkpoint_dir(start_dir)
+    weights_missing = not (start_info.get("motion") and start_info.get("musetalk"))
 
     with gr.Blocks(title="TalkingPortraitMLX") as demo:
         gr.Markdown(
@@ -131,10 +268,10 @@ def build_app():
             "Local Apple Silicon talking portrait (MLX). "
             "This UI never leaves your machine. "
             f"Open **http://{cfg.ui.host}:{cfg.ui.port}** only on this computer.\n\n"
-            "Phase 3: `--mode motion_lip` runs LivePortrait then MuseTalk (sequential unload). "
-            "Weights are **not** downloaded unless you click Download."
+            "Default **motion_lip**: driving video controls head motion; audio controls the mouth. "
+            "Weights download only when you click Download."
         )
-        with gr.Accordion("Weights (local drive)", open=True):
+        with gr.Accordion("Weights (local drive)", open=weights_missing):
             gr.Markdown(
                 "Prefetch multi-GB MLX snapshots to a folder you control, then generate offline. "
                 "The path is saved in `~/.talkingportrait_mlx/settings.json`."
@@ -179,28 +316,52 @@ def build_app():
             choices=["motion_lip", "lip_only", "motion"],
             value="motion_lip",
             label="Mode",
+            info="motion_lip = head then lips. lip_only = still face. motion = LivePortrait only.",
         )
-        quant = gr.Radio(
-            choices=["fp16", "q8", "q4"],
-            value=settings.get("quant") or "fp16",
-            label="MuseTalk quantization",
-        )
+        with gr.Accordion("Motion (from driving video)", open=False):
+            gr.Markdown(
+                "There is no text prompt. The **driving video** is the motion. "
+                "These knobs match the CLI `--animation-region` / `--driving-option`."
+            )
+            animation_region = gr.Radio(
+                choices=list(ANIMATION_REGIONS),
+                value=settings.get("animation_region") or "all",
+                label="Animation region",
+            )
+            driving_option = gr.Radio(
+                choices=list(DRIVING_OPTIONS),
+                value=settings.get("driving_option") or "expression-friendly",
+                label="Driving option",
+            )
+            with gr.Row():
+                relative_motion = gr.Checkbox(value=True, label="Relative motion")
+                stitching = gr.Checkbox(value=True, label="Stitching")
+            profile = gr.Radio(
+                choices=list(MLX_PROFILE_CHOICES),
+                value=settings.get("profile") or "quality",
+                label="LivePortrait MLX profile",
+            )
+        with gr.Row():
+            quant = gr.Radio(
+                choices=["fp16", "q8", "q4"],
+                value=settings.get("quant") or "fp16",
+                label="MuseTalk quantization",
+            )
+            fps = gr.Number(value=cfg.runtime.fps, label="FPS", precision=0)
+            max_seconds = gr.Number(value=cfg.runtime.max_seconds, label="Max seconds", precision=0)
         output = gr.Textbox(value="results/output.mp4", label="Output path (local)")
-        run = gr.Button("Generate (local)")
+        run = gr.Button("Generate (local)", variant="primary")
+        gen_bar = gr.Slider(
+            minimum=0,
+            maximum=100,
+            value=0,
+            step=1,
+            label="Generate progress",
+            interactive=False,
+        )
+        logs = gr.Textbox(label="Log", lines=10, interactive=False)
         video = gr.Video(label="Result")
         status = gr.Textbox(label="Status", interactive=False)
-
-        def _on_generate(src, aud, dri, md, out, q, ckpt):
-            result, message = _generate(
-                _as_path(src),
-                _as_path(aud),
-                _as_path(dri),
-                md,
-                out,
-                q,
-                ckpt,
-            )
-            return result, message
 
         def _on_use(folder, q):
             dest = (folder or "").strip() or str(default_checkpoint_dir())
@@ -218,9 +379,25 @@ def build_app():
         use_btn.click(_on_use, inputs=[checkpoint, quant], outputs=[checkpoint, weight_status])
         checkpoint.submit(_on_use, inputs=[checkpoint, quant], outputs=[checkpoint, weight_status])
         run.click(
-            _on_generate,
-            inputs=[source, audio, driving, mode, output, quant, checkpoint],
-            outputs=[video, status],
+            iter_generate,
+            inputs=[
+                source,
+                audio,
+                driving,
+                mode,
+                output,
+                quant,
+                checkpoint,
+                animation_region,
+                driving_option,
+                relative_motion,
+                stitching,
+                profile,
+                fps,
+                max_seconds,
+            ],
+            outputs=[video, gen_bar, logs, status],
+            show_progress="full",
         )
     return demo
 

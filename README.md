@@ -2,7 +2,7 @@
 
 Local talking portrait for **Apple Silicon**: FasterLivePortrait-MLX head/expression motion plus MuseTalk 1.5 MLX lip-sync. Inference uses **MLX on your Mac**. There is no cloud generation API.
 
-**Phase 4** finishes the CLI (motion knobs, mux, local weights) and this README. `--mode motion_lip` is the default compose path. See [docs/PLAN.md](docs/PLAN.md).
+**Phase 5** is the localhost Gradio UI: generate progress + logs, result playback, and the same motion knobs as the CLI. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Requirements
 
@@ -98,7 +98,7 @@ uv run talking-portrait \
 uv run talking-portrait-ui
 ```
 
-Open [http://127.0.0.1:7860](http://127.0.0.1:7860). Binds **127.0.0.1**, `share=False`. Same pipeline as the CLI. Fine motion knobs are CLI/`--config` for now (Phase 5 can surface them).
+Open [http://127.0.0.1:7860](http://127.0.0.1:7860). Binds **127.0.0.1**, `share=False`. Same pipeline as the CLI. **Motion (from driving video)** exposes animation region and driving option. Generate shows a progress bar, a live log, and plays the result video.
 
 ## Expected performance (64 GB Mac)
 

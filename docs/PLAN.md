@@ -149,13 +149,13 @@ uv run talking-portrait-ui
 - Blend: `MaskProvider` with (1) landmark lower-face + Gaussian (MVP default, no extra weights), (2) optional BiSeNet later. Match TMElyralab `get_image`: expand box, keep lower `upper_boundary_ratio`, blur, composite.
 - Optional 1-Euro / EMA on bbox to reduce jitter after head motion.
 
-### Phase 4 — CLI, mux, README (this PR)
+### Phase 4 — CLI, mux, README (done)
 - ffmpeg mux (`-shortest`, AAC).
 - `scripts/download_weights.py` for both Hub repos.
 - README: `uv sync`, ffmpeg, weight download, example commands, **expected 64 GB Mac performance**, sequential memory, Linux CI cannot run Metal.
 - Document compromises: OpenCV CPU I/O; landmark mask vs full face-parsing; JoyVASA still experimental; no enhancement net in MVP.
 
-### Phase 5 — Localhost web UI
+### Phase 5 — Localhost web UI (this PR)
 - Gradio app, launched with `uv run talking-portrait-ui`.
 - Bind **`127.0.0.1:7860`** by default. `share=False`. No Gradio public tunnel.
 - Controls: upload source image/video, upload audio and/or driving video, mode (`motion_lip` | `lip_only`), output path, Generate. Show progress logs and play the result video in the browser.
