@@ -98,7 +98,9 @@ uv run talking-portrait \
 uv run talking-portrait-ui
 ```
 
-Open [http://127.0.0.1:7860](http://127.0.0.1:7860). Binds **127.0.0.1**, `share=False`. Same pipeline as the CLI. **Motion (from driving video)** exposes animation region and driving option. Generate shows a progress bar, a live log, and plays the result video.
+Open [http://127.0.0.1:7860](http://127.0.0.1:7860). Binds **127.0.0.1**, `share=False`. Same pipeline as the CLI.
+
+The UI is split into **Create** (portrait, audio, driving clip, generate) and **Weights** (one-time local download). Modes use plain labels (Head + lips, Lips only, Head only). Generate checks missing files before starting. Motion and quality knobs stay under accordions. Progress, a log, and the result video sit beside the form.
 
 ## Expected performance (64 GB Mac)
 
