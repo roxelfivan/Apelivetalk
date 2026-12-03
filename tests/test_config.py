@@ -43,6 +43,28 @@ def test_cli_overrides_quant_and_paths(tmp_path: Path):
     assert cfg.output == tmp_path / "out.mp4"
 
 
+def test_motion_cli_overrides(tmp_path: Path):
+    source = tmp_path / "face.png"
+    driving = tmp_path / "d.mp4"
+    source.write_bytes(b"x")
+    driving.write_bytes(b"x")
+    cfg = load_config(
+        None,
+        source=source,
+        driving=driving,
+        mode="motion",
+        animation_region="pose",
+        driving_option="pose-friendly",
+        relative_motion=False,
+        profile="speed",
+    )
+    cfg.validate_inputs()
+    assert cfg.motion.animation_region == "pose"
+    assert cfg.motion.driving_option == "pose-friendly"
+    assert cfg.motion.relative_motion is False
+    assert cfg.motion.profile == "speed"
+
+
 def test_lip_only_requires_audio(tmp_path: Path):
     source = tmp_path / "face.png"
     source.write_bytes(b"x")

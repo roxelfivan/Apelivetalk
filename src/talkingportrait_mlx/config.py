@@ -10,6 +10,9 @@ from omegaconf import OmegaConf
 
 Mode = Literal["motion_lip", "lip_only", "motion"]
 Quantization = Literal["fp16", "q8", "q4"]
+ANIMATION_REGIONS = ("all", "pose", "exp", "lip", "eyes")
+DRIVING_OPTIONS = ("expression-friendly", "pose-friendly")
+MLX_PROFILE_CHOICES = ("quality", "speed", "turbo", "ultra", "reference", "custom")
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG_PATH = PACKAGE_ROOT / "configs" / "default.yaml"
@@ -96,6 +99,12 @@ class AppConfig:
             raise ValueError(f"unsupported quantization: {self.lipsync.quantization}")
         if self.runtime.fps <= 0:
             raise ValueError("fps must be positive")
+        if self.motion.animation_region not in ANIMATION_REGIONS:
+            raise ValueError(f"animation_region must be one of {ANIMATION_REGIONS}")
+        if self.motion.driving_option not in DRIVING_OPTIONS:
+            raise ValueError(f"driving_option must be one of {DRIVING_OPTIONS}")
+        if self.motion.profile not in MLX_PROFILE_CHOICES:
+            raise ValueError(f"motion profile must be one of {MLX_PROFILE_CHOICES}")
 
 
 def load_config(path: str | Path | None = None, **overrides) -> AppConfig:
@@ -156,4 +165,14 @@ def load_config(path: str | Path | None = None, **overrides) -> AppConfig:
 
             app.ui.checkpoint_dir = str(value)
             apply_checkpoint_dir(value)
+        elif key == "animation_region":
+            app.motion.animation_region = str(value)
+        elif key == "driving_option":
+            app.motion.driving_option = str(value)
+        elif key == "relative_motion":
+            app.motion.relative_motion = bool(value)
+        elif key == "stitching":
+            app.motion.stitching = bool(value)
+        elif key == "profile":
+            app.motion.profile = str(value)
     return app
