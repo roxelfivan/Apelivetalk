@@ -6,11 +6,16 @@ Local-only talking portrait for **Apple Silicon**: FasterLivePortrait-MLX head/e
 
 **Weights are not downloaded automatically** (they are multi-GB). Prefetch only when you choose to, on a Mac:
 
+- **UI:** open Weights (local drive), set a folder, click **Download to this folder** (progress bar). **Use this folder** points later runs at those files. The path is saved in `~/.talkingportrait_mlx/settings.json`.
+- **CLI:**
+
 ```shell
+uv run python scripts/download_weights.py --local-dir ~/TalkingPortraitMLX/checkpoints
+# or Hugging Face cache only:
 uv run python scripts/download_weights.py --skip-musetalk
 ```
 
-Or point `TPM_CHECKPOINT_DIR` at an existing snapshot. Set `TPM_ALLOW_WEIGHT_DOWNLOAD=1` only if you explicitly want Hub fetch at runtime.
+Or point `TPM_CHECKPOINT_DIR` / `--checkpoint-dir` at an existing snapshot. Set `TPM_ALLOW_WEIGHT_DOWNLOAD=1` only if you explicitly want Hub fetch at runtime.
 
 ## Local-only
 
@@ -98,7 +103,7 @@ uv run talking-portrait --source portrait.jpg --audio speech.wav --mode motion -
 uv run talking-portrait-ui
 ```
 
-Open [http://127.0.0.1:7860](http://127.0.0.1:7860). The server binds **127.0.0.1** and does not create a public Gradio share link.
+Open [http://127.0.0.1:7860](http://127.0.0.1:7860). The server binds **127.0.0.1** and does not create a public Gradio share link. Use the Weights accordion to download snapshots to a local folder (with a progress bar) or to load a folder you already have.
 
 ## Expected performance (64 GB Mac, later phases)
 

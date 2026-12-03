@@ -61,6 +61,7 @@ class UIConfig:
     host: str = "127.0.0.1"
     port: int = 7860
     share: bool = False
+    checkpoint_dir: str = ""
 
 
 @dataclass
@@ -150,4 +151,9 @@ def load_config(path: str | Path | None = None, **overrides) -> AppConfig:
                 app.lipsync.weights_repo = "mlx-community/MuseTalk-1.5-fp16"
         elif key == "batch_size":
             app.lipsync.batch_size = int(value)
+        elif key == "checkpoint_dir":
+            from talkingportrait_mlx.weights_store import apply_checkpoint_dir
+
+            app.ui.checkpoint_dir = str(value)
+            apply_checkpoint_dir(value)
     return app

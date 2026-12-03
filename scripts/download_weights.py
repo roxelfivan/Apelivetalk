@@ -27,8 +27,27 @@ def main() -> int:
     parser.add_argument("--musetalk-quant", choices=["fp16", "q8", "q4"], default="fp16")
     parser.add_argument("--skip-motion", action="store_true")
     parser.add_argument("--skip-musetalk", action="store_true")
+    parser.add_argument(
+        "--local-dir",
+        type=Path,
+        default=None,
+        help="Write snapshots into this folder (liveportrait_mlx/ + musetalk/). "
+        "Also saved as TPM_CHECKPOINT_DIR for later runs.",
+    )
     args = parser.parse_args()
     setup_logging(logging.INFO)
+    if args.local_dir is not None:
+        from talkingportrait_mlx.weights_store import prefetch_to_dir
+
+        info = prefetch_to_dir(
+            args.local_dir,
+            motion=not args.skip_motion,
+            musetalk=not args.skip_musetalk,
+            quant=args.musetalk_quant,
+        )
+        print(info["summary"])
+        print("Downloads finished. Inference is local; set HF_HUB_OFFLINE=1 to stay offline.")
+        return 0
     if not args.skip_motion:
         path = download_snapshot(args.motion_repo, MOTION_ALLOW_PATTERNS)
         print(f"motion weights -> {path}")

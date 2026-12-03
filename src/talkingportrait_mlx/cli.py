@@ -40,6 +40,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--fps", type=int, default=None)
     parser.add_argument("--max-seconds", type=int, default=None)
     parser.add_argument("--batch-size", type=int, default=None)
+    parser.add_argument(
+        "--checkpoint-dir",
+        type=Path,
+        default=None,
+        help="Local folder with liveportrait_mlx/ and musetalk/ (sets TPM_CHECKPOINT_DIR)",
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     return parser
 
@@ -56,6 +62,7 @@ def config_from_args(args: argparse.Namespace) -> AppConfig:
         max_seconds=args.max_seconds,
         musetalk_quant=args.musetalk_quant,
         batch_size=args.batch_size,
+        checkpoint_dir=args.checkpoint_dir,
     )
 
 
