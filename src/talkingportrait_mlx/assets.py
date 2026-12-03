@@ -43,6 +43,7 @@ def checkpoint_override() -> Path | None:
 
 
 def download_snapshot(repo_id: str, allow_patterns: tuple[str, ...], local_dir: Path | None = None) -> Path:
+    """Explicit prefetch used only by scripts/download_weights.py."""
     from huggingface_hub import snapshot_download
 
     log.info("prefetch weights from Hugging Face Hub (one-time): %s", repo_id)
@@ -56,11 +57,11 @@ def download_snapshot(repo_id: str, allow_patterns: tuple[str, ...], local_dir: 
     return Path(snapshot_download(**kwargs))
 
 
-def ensure_runtime_assets(cfg: AppConfig, *, download: bool = True) -> dict[str, Path]:
+def ensure_runtime_assets(cfg: AppConfig, *, download: bool = False) -> dict[str, Path]:
     """Return local directories for motion and MuseTalk weights.
 
-    Phase 0 only resolves paths and optionally prefetches. Weight loading happens
-    in Phase 1 (motion) and Phase 2 (lips).
+    Default is cache/local-dir only. Pass download=True or set
+    TPM_ALLOW_WEIGHT_DOWNLOAD=1 to fetch from Hugging Face.
     """
     roots: dict[str, Path] = {}
     override = checkpoint_override()

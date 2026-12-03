@@ -1,0 +1,97 @@
+models:
+  warping_spade:
+    name: "MlxWarpingSpadeModel"
+    predict_type: "mlx"
+    dtype: "bf16"
+    model_path:
+      - "./checkpoints/liveportrait_mlx/warping_module.npz"
+      - "./checkpoints/liveportrait_mlx/spade_generator.npz"
+  motion_extractor:
+    name: "MlxMotionExtractorModel"
+    predict_type: "mlx"
+    dtype: "bf16"
+    model_path: "./checkpoints/liveportrait_mlx/motion_extractor.npz"
+  landmark:
+    name: "MlxLandmarkModel"
+    predict_type: "mlx"
+    dtype: "fp32"  # tiny model, fp32 keeps quality and is already 2.8 ms
+    model_path: "./checkpoints/liveportrait_mlx/landmark.npz"
+  face_analysis:
+    name: "MlxFaceAnalysisModel"
+    predict_type: "mlx"
+    dtype: "fp32"
+    model_path: "./checkpoints/liveportrait_mlx/landmark.npz"
+    max_num_faces: 3
+    max_detection_candidates: 12
+    nms_iou_threshold: 0.35
+    refine_iters: 1
+  app_feat_extractor:
+    name: "MlxAppearanceFeatureExtractorModel"
+    predict_type: "mlx"
+    dtype: "bf16"  # one-shot init only, keep stable
+    model_path: "./checkpoints/liveportrait_mlx/appearance_feature_extractor.npz"
+  stitching:
+    name: "MlxStitchingModel"
+    predict_type: "mlx"
+    dtype: "fp32"
+    model_path: "./checkpoints/liveportrait_mlx/stitching.npz"
+  stitching_eye_retarget:
+    name: "MlxStitchingModel"
+    predict_type: "mlx"
+    dtype: "fp32"
+    model_path: "./checkpoints/liveportrait_mlx/stitching_eye.npz"
+  stitching_lip_retarget:
+    name: "MlxStitchingModel"
+    predict_type: "mlx"
+    dtype: "fp32"
+    model_path: "./checkpoints/liveportrait_mlx/stitching_lip.npz"
+
+joyvasa_models:
+  motion_mlx_model_path: "checkpoints/JoyVASA/motion_generator/motion_generator_hubert_chinese_mlx.npz"
+  audio_mlx_model_path: "checkpoints/JoyVASA/audio_encoder/hubert_chinese_mlx.npz"
+  motion_template_path: "checkpoints/JoyVASA/motion_template/motion_template.pkl"
+
+crop_params:
+  src_dsize: 512
+  src_scale: 2.3
+  src_vx_ratio: 0.0
+  src_vy_ratio: -0.125
+  dri_scale: 2.8
+  dri_vx_ratio: 0.0
+  dri_vy_ratio: -0.1
+
+
+infer_params:
+  flag_crop_driving_video: True
+  flag_normalize_lip: True
+  flag_source_video_eye_retargeting: False
+  flag_video_editing_head_rotation: False
+  flag_eye_retargeting: False
+  flag_lip_retargeting: False
+  flag_stitching: True
+  flag_relative_motion: True
+  flag_pasteback: True
+  flag_do_crop: True
+  flag_do_rot: True
+  flag_multi_face_source: False
+  flag_auto_crop_driving_video: False
+  flag_stabilize_driving_crop: True
+  flag_lock_driving_crop_scale: True
+  flag_lock_driving_motion_scale: True
+  driving_crop_center_smoothing: 0.85
+  driving_crop_scale_smoothing: 0.98
+
+  lip_normalize_threshold: 0.03
+  source_video_eye_retargeting_threshold: 0.18
+  driving_smooth_observation_variance: 1e-7
+  anchor_frame: 0
+  mask_crop_path: "PACKAGE_MASK"
+  driving_multiplier: 1.0
+  driving_option: "expression-friendly"
+  animation_region: "all"
+
+  cfg_mode: "incremental"
+  cfg_scale: 1.2
+
+  source_max_dim: 1280
+  source_division: 2

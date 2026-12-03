@@ -127,18 +127,14 @@ uv run talking-portrait-ui
 
 ## Implementation phases
 
-### Phase 0 — Project scaffold (this PR)
-- `pyproject.toml`: Python ≥3.11, mlx, numpy, opencv-python, soundfile, huggingface-hub, omegaconf, safetensors, scipy, tqdm, gradio. **No torch.**
-- `configs/default.yaml`: resolutions, fps=25, MuseTalk batch, quantization, FLP profile, blend ratios.
-- Logging, errors for missing ffmpeg / no face / missing weights.
-- `NOTICE.md` for MIT + Apache-2.0 + model licenses.
-- CLI and Gradio shells that validate inputs; motion/lip inference lands in later phases.
+### Phase 0 — Project scaffold (done)
+- `pyproject.toml`, YAML config, logging, NOTICE, CLI and localhost UI shells.
 
-### Phase 1 — Motion stage (FLP)
-- Copy **human** MLX models, crop/paste utils, `FasterLivePortraitPipeline`, JoyVASA, `runtime_assets.py` (rename env prefix to `TPM_`).
-- Drop animal, FastAPI, mlx-audio TTS, webcam realtime. Keep a thin Gradio UI that calls the same pipeline as the CLI.
-- Wrapper emits paste-back frames + fps.
-- CLI `--mode motion` (dev-only) to dump motion-only video for debugging.
+### Phase 1 — Motion stage (this PR)
+- Copy **human** MLX models, crop/paste utils, `FasterLivePortraitPipeline`, JoyVASA, `runtime_assets.py` (`TPM_` env prefix).
+- Drop animal, FastAPI, mlx-audio TTS, webcam realtime.
+- Wrapper emits paste-back RGB frames; `--mode motion` writes video. **No automatic multi-GB weight download.**
+- CLI `--mode motion` for LivePortrait-only output (debug / standalone).
 
 ### Phase 2 — Lip-sync neural + `lip_only`
 - Vendor fusion-mlx **MuseTalk neural subtree only** (UNet/VAE/Whisper + `MuseTalkPipeline.get_latents_for_unet` / `generate_faces`), retarget `from_pretrained` to:
