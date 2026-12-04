@@ -51,7 +51,7 @@ def mux_audio(video_path: Path, audio_path: Path, output_path: Path) -> Path:
 
 
 def extract_audio_wav(media_path: Path, output_wav: Path, sr: int = 16000) -> Path:
-    """Pull a mono WAV from a video (or audio) file for MuseTalk."""
+    """Pull a mono WAV from a video (or audio) file for lip-sync."""
     ffmpeg = ensure_ffmpeg()
     output_wav.parent.mkdir(parents=True, exist_ok=True)
     cmd = [

@@ -7,14 +7,15 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 from typing import Callable
 
 from talkingportrait_mlx.assets import (
     DEFAULT_MOTION_REPO,
-    DEFAULT_MUSETALK_REPOS,
+    DEFAULT_TALKINGHEAD_REPO,
     MOTION_ALLOW_PATTERNS,
-    MUSETALK_ALLOW_PATTERNS,
+    TALKINGHEAD_ALLOW_PATTERNS,
     download_snapshot,
 )
 from talkingportrait_mlx.utils.logging import get_logger
@@ -34,11 +35,12 @@ MOTION_MARKERS = (
     "liveportrait_mlx/stitching.npz",
     "liveportrait_mlx/landmark.npz",
 )
-MUSETALK_MARKERS = (
-    "config.json",
-    "unet.safetensors",
-    "vae.safetensors",
-    "whisper_encoder.safetensors",
+
+TALKINGHEAD_READY_MARKERS = (
+    "MANIFEST.json",
+    "common",
+    "coreml",
+    "web/motion_extractor.onnx",
 )
 
 
@@ -51,14 +53,18 @@ class _HubTqdm:
     def __init__(self, *args, **kwargs):
         self.n = int(kwargs.get("initial") or 0)
         total = kwargs.get("total")
-        if total is None and args:
-            # tqdm(iterable) or tqdm(None, total=)
-            total = kwargs.get("total")
         self.total = int(total or 0)
         self.desc = str(kwargs.get("desc") or "")
         self.disable = bool(kwargs.get("disable", False))
         self._iterable = args[0] if args and not isinstance(args[0], (int, float)) else None
+        self._start = time.monotonic()
         self._report()
+
+    @property
+    def format_dict(self) -> dict:
+        elapsed = max(time.monotonic() - self._start, 1e-9)
+        rate = (self.n / elapsed) if self.n else None
+        return {"n": self.n, "total": self.total, "elapsed": elapsed, "rate": rate}
 
     def _report(self) -> None:
         cb = _HubTqdm._callback
@@ -146,9 +152,8 @@ def load_settings() -> dict:
     if not SETTINGS_PATH.exists():
         return {
             "checkpoint_dir": str(default_checkpoint_dir()),
-            "quant": "fp16",
             "download_motion": True,
-            "download_musetalk": True,
+            "download_talkinghead": True,
         }
     try:
         data = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
@@ -157,9 +162,8 @@ def load_settings() -> dict:
     if not isinstance(data, dict):
         data = {}
     data.setdefault("checkpoint_dir", str(default_checkpoint_dir()))
-    data.setdefault("quant", "fp16")
     data.setdefault("download_motion", True)
-    data.setdefault("download_musetalk", True)
+    data.setdefault("download_talkinghead", True)
     return data
 
 
@@ -181,11 +185,21 @@ def apply_checkpoint_dir(path: str | Path | None) -> Path | None:
     return resolved
 
 
-def musetalk_dir(root: Path) -> Path:
-    nested = root / "musetalk"
-    if (nested / "config.json").exists() and (nested / "unet.safetensors").exists():
+def _talkinghead_ready(root: Path) -> bool:
+    if not (root / "MANIFEST.json").is_file():
+        return False
+    if not (root / "common").is_dir() or not (root / "coreml").is_dir():
+        return False
+    if not any((root / "coreml").rglob("*")):
+        return False
+    return (root / "web" / "motion_extractor.onnx").is_file()
+
+
+def talkinghead_dir(root: Path) -> Path:
+    nested = root / "talkinghead"
+    if _talkinghead_ready(nested):
         return nested
-    if (root / "config.json").exists() and (root / "unet.safetensors").exists():
+    if _talkinghead_ready(root):
         return root
     return nested
 
@@ -197,31 +211,45 @@ def inspect_checkpoint_dir(path: str | Path | None) -> dict:
             "root": "",
             "exists": False,
             "motion": False,
-            "musetalk": False,
+            "talkinghead": False,
             "motion_missing": list(MOTION_MARKERS),
-            "musetalk_missing": list(MUSETALK_MARKERS),
+            "talkinghead_missing": list(TALKINGHEAD_READY_MARKERS),
             "summary": "No folder set.",
         }
     exists = root.is_dir()
     motion_missing = [rel for rel in MOTION_MARKERS if not (root / rel).is_file()]
-    lips = musetalk_dir(root) if exists else root / "musetalk"
-    musetalk_missing = [rel for rel in MUSETALK_MARKERS if not (lips / rel).is_file()]
+    lips = talkinghead_dir(root) if exists else root / "talkinghead"
+    lips_missing = []
+    if not (lips / "MANIFEST.json").is_file():
+        lips_missing.append("MANIFEST.json")
+    if not (lips / "common").is_dir():
+        lips_missing.append("common/")
+    if not (lips / "coreml").is_dir():
+        lips_missing.append("coreml/")
+    if not (lips / "web" / "motion_extractor.onnx").is_file():
+        lips_missing.append("web/motion_extractor.onnx")
     motion_ok = exists and not motion_missing
-    lips_ok = exists and not musetalk_missing
+    lips_ok = exists and not lips_missing and _talkinghead_ready(lips)
     bits = []
     if not exists:
         bits.append(f"Folder does not exist yet: {root}")
     else:
         bits.append(f"Folder: {root}")
-        bits.append("Motion (LivePortrait): ready" if motion_ok else "Motion: missing " + ", ".join(motion_missing[:3]))
-        bits.append("MuseTalk: ready" if lips_ok else "MuseTalk: missing " + ", ".join(musetalk_missing[:3]))
+        bits.append(
+            "Motion (LivePortrait): ready"
+            if motion_ok
+            else "Motion: missing " + ", ".join(motion_missing[:3])
+        )
+        bits.append(
+            "talkinghead: ready" if lips_ok else "talkinghead: missing " + ", ".join(lips_missing[:3])
+        )
     return {
         "root": str(root),
         "exists": exists,
         "motion": motion_ok,
-        "musetalk": lips_ok,
+        "talkinghead": lips_ok,
         "motion_missing": motion_missing,
-        "musetalk_missing": musetalk_missing,
+        "talkinghead_missing": lips_missing,
         "summary": "\n".join(bits),
     }
 
@@ -230,36 +258,50 @@ def format_status(info: dict) -> str:
     return info.get("summary") or ""
 
 
+def prefetch_talkinghead_pack(
+    dest: Path,
+    *,
+    repo: str = DEFAULT_TALKINGHEAD_REPO,
+    tqdm_class=None,
+) -> Path:
+    """Download Ampixa talkinghead common/ + coreml/ + web ONNX nets into dest."""
+    pack = Path(dest)
+    pack.mkdir(parents=True, exist_ok=True)
+    if _talkinghead_ready(pack):
+        log.info("talkinghead pack already ready at %s", pack)
+        return pack
+    download_snapshot(
+        repo,
+        TALKINGHEAD_ALLOW_PATTERNS,
+        local_dir=pack,
+        tqdm_class=tqdm_class,
+    )
+    if not _talkinghead_ready(pack):
+        raise FileNotFoundError(
+            f"talkinghead pack incomplete after download into {pack} "
+            "(need MANIFEST.json, common/, coreml/, web/motion_extractor.onnx)"
+        )
+    return pack
+
+
 def prefetch_to_dir(
     dest: str | Path,
     *,
     motion: bool = True,
-    musetalk: bool = True,
-    quant: str = "fp16",
+    talkinghead: bool = True,
     progress: ProgressFn | None = None,
 ) -> dict:
     """Download selected snapshots into dest. Caller must opt in (UI button / CLI)."""
     root = Path(dest).expanduser().resolve()
-    if not motion and not musetalk:
-        raise ValueError("Select Motion and/or MuseTalk before downloading.")
-    if quant not in DEFAULT_MUSETALK_REPOS:
-        raise ValueError(f"unsupported quantization: {quant}")
+    if not motion and not talkinghead:
+        raise ValueError("Select Motion and/or talkinghead before downloading.")
     root.mkdir(parents=True, exist_ok=True)
 
-    stages: list[tuple[str, str, tuple[str, ...], Path]] = []
+    stages: list[tuple[str, str]] = []
     if motion:
-        stages.append(("Motion (LivePortrait)", DEFAULT_MOTION_REPO, MOTION_ALLOW_PATTERNS, root))
-    if musetalk:
-        lips = root / "musetalk"
-        lips.mkdir(parents=True, exist_ok=True)
-        stages.append(
-            (
-                f"MuseTalk ({quant})",
-                DEFAULT_MUSETALK_REPOS[quant],
-                MUSETALK_ALLOW_PATTERNS,
-                lips,
-            )
-        )
+        stages.append(("Motion (LivePortrait)", "motion"))
+    if talkinghead:
+        stages.append(("talkinghead (Core ML)", "talkinghead"))
 
     os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "0"
 
@@ -270,20 +312,36 @@ def prefetch_to_dir(
         end = (index + 1) / len(stages)
         progress(start + max(0.0, min(1.0, frac)) * (end - start), msg)
 
-    for i, (label, repo, patterns, local_dir) in enumerate(stages):
+    for i, (label, kind) in enumerate(stages):
         if progress:
             progress(i / len(stages), f"{label}: contacting Hugging Face…")
         _HubTqdm._callback = lambda frac, msg, idx=i: stage_progress(idx, frac, msg)
         _HubTqdm._label = label
         try:
-            download_snapshot(repo, patterns, local_dir=local_dir, tqdm_class=_HubTqdm)
+            if kind == "motion":
+                download_snapshot(
+                    DEFAULT_MOTION_REPO,
+                    MOTION_ALLOW_PATTERNS,
+                    local_dir=root,
+                    tqdm_class=_HubTqdm,
+                )
+            else:
+                prefetch_talkinghead_pack(
+                    root / "talkinghead",
+                    repo=DEFAULT_TALKINGHEAD_REPO,
+                    tqdm_class=_HubTqdm,
+                )
         finally:
             _HubTqdm._callback = None
             _HubTqdm._label = ""
         if progress:
-            progress((i + 1) / len(stages), f"{label}: saved to {local_dir}")
+            progress((i + 1) / len(stages), f"{label}: saved")
 
-    save_settings(checkpoint_dir=str(root), quant=quant, download_motion=motion, download_musetalk=musetalk)
+    save_settings(
+        checkpoint_dir=str(root),
+        download_motion=motion,
+        download_talkinghead=talkinghead,
+    )
     apply_checkpoint_dir(root)
     info = inspect_checkpoint_dir(root)
     log.info("prefetch finished: %s", info["summary"].replace("\n", " | "))

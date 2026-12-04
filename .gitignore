@@ -39,8 +39,12 @@ outputs/
 .DS_Store
 .idea/
 .vscode/
+.cursor/
 *.swp
 
 # Local env
 .env
 .env.local
+
+# local clone scratch
+.vendor_tmp/

@@ -5,14 +5,20 @@ from __future__ import annotations
 import argparse
 import html
 import logging
+import os
 import queue
 import sys
 import threading
 from pathlib import Path
 
+# Relax macOS GPU watchdog during long MLX inference (display-active machines).
+os.environ.setdefault("AGX_RELAX_CDM_CTXSTORE_TIMEOUT", "1")
+
 from talkingportrait_mlx.config import (
     ANIMATION_REGIONS,
     DRIVING_OPTIONS,
+    EMOTION_CHOICES,
+    GESTURE_CHOICES,
     MLX_PROFILE_CHOICES,
     load_config,
 )
@@ -34,7 +40,10 @@ log = get_logger("webui")
 
 _STAGE_HINTS = (
     ("unloading LivePortrait", 55),
-    ("loading MuseTalk", 65),
+    ("loading Ampixa talkinghead", 40),
+    ("loading talkinghead", 40),
+    ("Avatar.speak", 70),
+    ("talkinghead:", 30),
     ("motion_lip:", 20),
     ("loading FasterLivePortrait", 25),
     ("extracting speech", 15),
@@ -49,19 +58,21 @@ MODE_CHOICES = (
 )
 MODE_HELP = {
     "motion_lip": (
-        "Driving video moves the head. Speech audio moves the mouth. "
-        "This is the usual setup."
+        "Ampixa talkinghead moves the head and mouth from your photo + speech. "
+        "No driving video needed."
     ),
     "lip_only": "The portrait stays still. Only the mouth follows the audio.",
     "motion": (
-        "Head and expression follow the driving clip. Lip-sync is skipped "
-        "(faster; MuseTalk weights are not required)."
+        "Head and expression follow the driving clip via LivePortrait. "
+        "Lip-sync is skipped (talkinghead weights are not required)."
     ),
 }
-QUANT_CHOICES = (
-    ("Full quality (fp16)", "fp16"),
-    ("Smaller RAM (q8)", "q8"),
-    ("Smallest RAM (q4)", "q4"),
+GESTURE_UI_CHOICES = (
+    ("Auto gestures", "auto"),
+    ("No gestures", "none"),
+)
+EMOTION_UI_CHOICES = (("Default expression", "none"),) + tuple(
+    (e.capitalize(), e) for e in EMOTION_CHOICES
 )
 REGION_LABELS = {
     "all": "Face (pose + expression)",
@@ -105,12 +116,77 @@ _APP_CSS = """
   --ring: #b57a0c;
   color-scheme: light;
 }
+/* Gradio 6 puts the `dark` class on <body> when the OS asks for dark mode.
+   Its dark palette paints text near-white on our cream background, so keep
+   the light palette readable no matter which class the OS picks. */
+:root.dark, :root .dark {
+  --body-text-color: var(--foreground) !important;
+  --body-background-fill: var(--background) !important;
+  --background-fill-primary: var(--background) !important;
+  --background-fill-secondary: var(--chip) !important;
+  --border-color-primary: var(--line) !important;
+  --border-color-accent: var(--line) !important;
+  --block-label-text-color: var(--muted) !important;
+  --block-title-text-color: var(--foreground) !important;
+  --block-info-text-color: var(--muted) !important;
+  --input-text-color: var(--foreground) !important;
+  --table-text-color: var(--foreground) !important;
+}
 html, body, .gradio-container, .gradio-container.gradio-container {
   font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   background:
     radial-gradient(1100px 520px at 8% -12%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 55%),
     var(--background) !important;
   color: var(--foreground) !important;
+}
+/* Force readable ink on prose, markdown, labels and buttons. */
+.gradio-container .prose,
+.gradio-container .prose p,
+.gradio-container .prose span,
+.gradio-container .prose strong,
+.gradio-container .prose li,
+.gradio-container .prose a {
+  color: var(--foreground) !important;
+}
+.gradio-container .prose .muted,
+.gradio-container .prose p.muted {
+  color: var(--muted) !important;
+}
+.gradio-container .prose code {
+  color: var(--foreground) !important;
+}
+.gradio-container .banner-ok,
+.gradio-container .banner-ok strong,
+.gradio-container .banner-ok span {
+  color: var(--ok) !important;
+}
+.gradio-container .banner-warn,
+.gradio-container .banner-warn strong,
+.gradio-container .banner-warn span {
+  color: var(--foreground) !important;
+}
+.gradio-container .error-summary,
+.gradio-container .error-summary strong,
+.gradio-container .error-summary span {
+  color: var(--over) !important;
+}
+.gradio-container .tab-nav button,
+.gradio-container button[role="tab"] {
+  color: var(--foreground) !important;
+}
+.gradio-container .tab-nav button.selected,
+.gradio-container button[role="tab"][aria-selected="true"] {
+  color: var(--accent-ink) !important;
+}
+.gradio-container .label-text,
+.gradio-container .block-label,
+.gradio-container .block-title,
+.gradio-container .block-info,
+.gradio-container label span {
+  color: var(--muted) !important;
+}
+.gradio-container .reset-button {
+  color: var(--muted) !important;
 }
 .gradio-container {
   max-width: 1180px !important;
@@ -297,8 +373,15 @@ def normalize_mode(value: str | None) -> str:
     return _resolve_choice(value, MODE_CHOICES, "motion_lip")
 
 
-def normalize_quant(value: str | None) -> str:
-    return _resolve_choice(value, QUANT_CHOICES, "fp16")
+def normalize_gestures(value: str | None) -> str:
+    return _resolve_choice(value, GESTURE_UI_CHOICES, "auto")
+
+
+def normalize_emotion(value: str | None) -> str | None:
+    code = _resolve_choice(value, EMOTION_UI_CHOICES, "none")
+    if code in ("none", "", None):
+        return None
+    return code
 
 
 def normalize_region(value: str | None) -> str:
@@ -324,7 +407,8 @@ def media_requirements(mode: str) -> dict[str, str]:
         return {"source": "required", "audio": "required", "driving": "hidden"}
     if code == "motion":
         return {"source": "required", "audio": "optional", "driving": "recommended"}
-    return {"source": "required", "audio": "required", "driving": "recommended"}
+    # motion_lip: talkinghead owns head+lips from photo+audio
+    return {"source": "required", "audio": "required", "driving": "hidden"}
 
 
 def _has_upload(value) -> bool:
@@ -362,10 +446,10 @@ def mode_help_text(mode: str) -> str:
 def weights_needed(mode: str, info: dict) -> list[str]:
     code = normalize_mode(mode)
     missing: list[str] = []
-    if code in {"motion_lip", "motion"} and not info.get("motion"):
+    if code == "motion" and not info.get("motion"):
         missing.append("head-motion models")
-    if code in {"motion_lip", "lip_only"} and not info.get("musetalk"):
-        missing.append("lip-sync models")
+    if code in {"motion_lip", "lip_only"} and not info.get("talkinghead"):
+        missing.append("talkinghead models")
     return missing
 
 
@@ -425,7 +509,9 @@ def run_pipeline(
     driving,
     mode: str,
     output: str,
-    quant: str,
+    head_motion: float | None,
+    gestures: str | None,
+    emotion: str | None,
     checkpoint_dir: str,
     *,
     animation_region: str | None = None,
@@ -438,7 +524,8 @@ def run_pipeline(
 ):
     folder = (checkpoint_dir or "").strip()
     mode = normalize_mode(mode)
-    quant = normalize_quant(quant)
+    gestures_code = normalize_gestures(gestures) if gestures is not None else None
+    emotion_code = normalize_emotion(emotion) if emotion is not None else None
     if animation_region is not None:
         animation_region = normalize_region(animation_region)
     if driving_option is not None:
@@ -449,7 +536,6 @@ def run_pipeline(
         apply_checkpoint_dir(folder)
         save_settings(
             checkpoint_dir=str(Path(folder).expanduser()),
-            quant=quant,
             animation_region=animation_region,
             driving_option=driving_option,
             profile=profile,
@@ -461,7 +547,9 @@ def run_pipeline(
         driving=driving,
         output=output or "results/output.mp4",
         mode=mode,
-        musetalk_quant=quant,
+        head_motion=head_motion,
+        gestures=gestures_code,
+        emotion=emotion_code if emotion_code is not None else emotion,
         checkpoint_dir=folder or None,
         animation_region=animation_region,
         driving_option=driving_option,
@@ -477,7 +565,7 @@ def run_pipeline(
     return str(cfg.output)
 
 
-def iter_download_progress(folder: str, motion: bool, musetalk: bool, quant: str):
+def iter_download_progress(folder: str, motion: bool, talkinghead: bool):
     dest = (folder or "").strip() or str(default_checkpoint_dir())
     events: queue.Queue = queue.Queue()
 
@@ -489,8 +577,7 @@ def iter_download_progress(folder: str, motion: bool, musetalk: bool, quant: str
             info = prefetch_to_dir(
                 dest,
                 motion=bool(motion),
-                musetalk=bool(musetalk),
-                quant=normalize_quant(quant) or "fp16",
+                talkinghead=bool(talkinghead),
                 progress=progress,
             )
             events.put(("ok", 1.0, format_status(info)))
@@ -525,7 +612,9 @@ def iter_generate(
     driving,
     mode: str,
     output: str,
-    quant: str,
+    head_motion: float | None,
+    gestures: str | None,
+    emotion: str | None,
     checkpoint_dir: str,
     animation_region: str,
     driving_option: str,
@@ -547,7 +636,8 @@ def iter_generate(
     pkg.addHandler(handler)
     lines: list[str] = []
     mode = normalize_mode(mode)
-    quant = normalize_quant(quant)
+    gestures_code = normalize_gestures(gestures) if gestures is not None else None
+    emotion_code = normalize_emotion(emotion) if emotion is not None else None
     animation_region = normalize_region(animation_region)
     driving_option = normalize_driving_option(driving_option)
     profile = normalize_profile(profile)
@@ -560,7 +650,9 @@ def iter_generate(
                 _as_path(driving),
                 mode,
                 output,
-                quant,
+                head_motion,
+                gestures_code,
+                emotion_code,
                 checkpoint_dir,
                 animation_region=animation_region,
                 driving_option=driving_option,
@@ -679,10 +771,24 @@ _FORCE_LIGHT_JS = """
   const lock = () => {
     root.classList.remove("dark");
     root.style.colorScheme = "light";
-    if (document.body) document.body.style.colorScheme = "light";
+    const body = document.body;
+    if (body) {
+      // Gradio 6 toggles `dark` on <body>, not <html>.
+      body.classList.remove("dark");
+      body.style.colorScheme = "light";
+    }
   };
   lock();
-  new MutationObserver(lock).observe(root, { attributes: true, attributeFilter: ["class"] });
+  const observer = new MutationObserver(lock);
+  observer.observe(root, { attributes: true, attributeFilter: ["class"] });
+  if (document.body) {
+    observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  } else {
+    document.addEventListener("DOMContentLoaded", () => {
+      lock();
+      observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    });
+  }
 }
 """
 
@@ -703,7 +809,7 @@ def build_app():
     )
     apply_checkpoint_dir(start_dir)
     start_info = inspect_checkpoint_dir(start_dir)
-    weights_missing = not (start_info.get("motion") and start_info.get("musetalk"))
+    weights_missing = not start_info.get("talkinghead")
     req0 = media_requirements("motion_lip")
 
     blocks_kwargs = {"title": "TalkingPortraitMLX"}
@@ -772,12 +878,24 @@ def build_app():
                                 value=settings.get("profile") or "quality",
                                 label="LivePortrait speed vs quality",
                             )
-                        with gr.Accordion("Quality and output", open=False):
-                            quant = gr.Radio(
-                                choices=list(QUANT_CHOICES),
-                                value=settings.get("quant") or "fp16",
-                                label="Lip-sync quality",
-                                info="q8 or q4 if this Mac is short on unified memory.",
+                        with gr.Accordion("Talkinghead and output", open=False):
+                            head_motion = gr.Slider(
+                                minimum=0.0,
+                                maximum=1.5,
+                                value=float(cfg.talkinghead.head_motion),
+                                step=0.1,
+                                label="Head motion strength",
+                                info="Used for Head + lips. Lips only forces 0.",
+                            )
+                            gestures = gr.Radio(
+                                choices=list(GESTURE_UI_CHOICES),
+                                value=cfg.talkinghead.gestures or "auto",
+                                label="Gestures",
+                            )
+                            emotion = gr.Radio(
+                                choices=list(EMOTION_UI_CHOICES),
+                                value="none",
+                                label="Emotion",
                             )
                             with gr.Row():
                                 fps = gr.Number(value=cfg.runtime.fps, label="Output frames per second", precision=0)
@@ -805,24 +923,23 @@ def build_app():
 
             with gr.Tab("Weights", id="weights"):
                 gr.Markdown(
-                    "Download multi-GB MLX snapshots once to a folder you control. "
+                    "Download models once to a folder you control (~284 MB talkinghead Core ML + ONNX). "
                     "Generate never fetches from the internet. "
-                    "MuseTalk precision follows **Lip-sync quality** on the Create tab. "
                     "The path is saved in `~/.talkingportrait_mlx/settings.json`."
                 )
                 checkpoint = gr.Textbox(
                     value=start_dir,
                     label="Local checkpoint folder",
-                    info="liveportrait_mlx/ and musetalk/ are written here. Existing files are reused.",
+                    info="talkinghead/ and optional liveportrait_mlx/ are written here.",
                 )
                 with gr.Row():
                     dl_motion = gr.Checkbox(
                         value=bool(settings.get("download_motion", True)),
-                        label="Head-motion models (LivePortrait)",
+                        label="Head-only models (LivePortrait)",
                     )
                     dl_lips = gr.Checkbox(
-                        value=bool(settings.get("download_musetalk", True)),
-                        label="Lip-sync models (MuseTalk)",
+                        value=bool(settings.get("download_talkinghead", True)),
+                        label="talkinghead models (Ampixa Core ML)",
                     )
                 with gr.Row():
                     download_btn = gr.Button(
@@ -851,7 +968,7 @@ def build_app():
             req = media_requirements(code)
             driving_kind = req["driving"]
             driving_label = (
-                "Driving video (not used in lips-only)"
+                "Driving video (not used in this mode)"
                 if driving_kind == "hidden"
                 else field_label("Driving video", driving_kind)
             )
@@ -863,17 +980,17 @@ def build_app():
                 gr.update(label=driving_label),
             )
 
-        def _on_use(folder, q, selected_mode):
+        def _on_use(folder, selected_mode):
             dest = (folder or "").strip() or str(default_checkpoint_dir())
             apply_checkpoint_dir(dest)
-            save_settings(checkpoint_dir=dest, quant=normalize_quant(q))
+            save_settings(checkpoint_dir=dest)
             info = inspect_checkpoint_dir(dest)
             status_text = "Using this folder.\n" + format_status(info)
             return dest, status_text, info, banner_markdown(selected_mode, info)
 
-        def _iter_download(folder, motion, lips, q, selected_mode):
+        def _iter_download(folder, motion, lips, selected_mode):
             last_info = inspect_checkpoint_dir(folder)
-            for pct, msg in iter_download_progress(folder, motion, lips, q):
+            for pct, msg in iter_download_progress(folder, motion, lips):
                 failed = str(msg).startswith("Download failed")
                 if pct >= 100 and not failed:
                     last_info = inspect_checkpoint_dir(folder)
@@ -892,7 +1009,9 @@ def build_app():
             driving_f,
             selected_mode,
             output_path,
-            q,
+            head_m,
+            gest,
+            emo,
             checkpoint_dir,
             region,
             drive_opt,
@@ -925,7 +1044,9 @@ def build_app():
                 driving_f,
                 selected_mode,
                 output_path,
-                q,
+                head_m,
+                gest,
+                emo,
                 checkpoint_dir,
                 region,
                 drive_opt,
@@ -957,18 +1078,18 @@ def build_app():
         )
         download_btn.click(
             _iter_download,
-            inputs=[checkpoint, dl_motion, dl_lips, quant, mode],
+            inputs=[checkpoint, dl_motion, dl_lips, mode],
             outputs=[dl_bar, weight_status, info_state, banner, download_btn],
             show_progress="full",
         )
         use_btn.click(
             _on_use,
-            inputs=[checkpoint, quant, mode],
+            inputs=[checkpoint, mode],
             outputs=[checkpoint, weight_status, info_state, banner],
         )
         checkpoint.submit(
             _on_use,
-            inputs=[checkpoint, quant, mode],
+            inputs=[checkpoint, mode],
             outputs=[checkpoint, weight_status, info_state, banner],
         )
         run.click(
@@ -979,7 +1100,9 @@ def build_app():
                 driving,
                 mode,
                 output,
-                quant,
+                head_motion,
+                gestures,
+                emotion,
                 checkpoint,
                 animation_region,
                 driving_option,

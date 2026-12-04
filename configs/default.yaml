@@ -1,41 +1,42 @@
 # TalkingPortraitMLX default inference config.
-# Override with --config or CLI flags. All inference is local (Apple Silicon / MLX).
+# Override with --config or CLI flags. All inference is local (Apple Silicon).
 
 runtime:
   fps: 25
   source_max_dim: 1280
   max_seconds: 60
-  output_height: 512  # minimum face region; paste-back keeps source resolution
-  sequential_unload: true  # unload motion weights before MuseTalk
+  output_height: 512
+  sequential_unload: true
 
 motion:
   enabled: true
-  profile: quality  # FasterLivePortrait-MLX quality profile
+  profile: quality  # FasterLivePortrait-MLX quality profile (head-only mode)
   paste_back: true
   relative_motion: true
   stitching: true
-  lip_retargeting: false  # MuseTalk owns the mouth
+  lip_retargeting: false
   animation_region: all
   driving_option: expression-friendly
   src_dsize: 512
   src_scale: 2.3
   weights_repo: ivanfioravanti/FasterLivePortrait-MLX-weights
 
-lipsync:
+talkinghead:
   enabled: true
-  patch_size: 256
-  batch_size: 8
-  quantization: fp16  # fp16 | q8 | q4
-  weights_repo: mlx-community/MuseTalk-1.5-fp16
-  whisper_window_frames: 50
+  renderer: auto
+  head_motion: 1.0      # motion_lip default; lip_only forces 0
+  gestures: auto        # auto | none
+  emotion: null         # null | angry | disgust | fear | happy | neutral | sad | surprise | contempt
+  seed: 1
+  weights_repo: ampixa/talkinghead
 
 blend:
   upper_boundary_ratio: 0.5
   expand: 1.5
-  mask: landmark_lower  # landmark_lower | feather | face_parse (later)
+  mask: landmark_lower
 
 ui:
   host: 127.0.0.1
   port: 7860
   share: false
-  checkpoint_dir: ""  # empty = ~/.talkingportrait_mlx/settings.json or ~/TalkingPortraitMLX/checkpoints
+  checkpoint_dir: ""

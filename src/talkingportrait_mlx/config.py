@@ -9,7 +9,17 @@ from typing import Literal
 from omegaconf import OmegaConf
 
 Mode = Literal["motion_lip", "lip_only", "motion"]
-Quantization = Literal["fp16", "q8", "q4"]
+GESTURE_CHOICES = ("auto", "none")
+EMOTION_CHOICES = (
+    "angry",
+    "disgust",
+    "fear",
+    "happy",
+    "neutral",
+    "sad",
+    "surprise",
+    "contempt",
+)
 ANIMATION_REGIONS = ("all", "pose", "exp", "lip", "eyes")
 DRIVING_OPTIONS = ("expression-friendly", "pose-friendly")
 MLX_PROFILE_CHOICES = ("quality", "speed", "turbo", "ultra", "reference", "custom")
@@ -43,13 +53,14 @@ class MotionConfig:
 
 
 @dataclass
-class LipSyncConfig:
+class TalkingHeadConfig:
     enabled: bool = True
-    patch_size: int = 256
-    batch_size: int = 8
-    quantization: Quantization = "fp16"
-    weights_repo: str = "mlx-community/MuseTalk-1.5-fp16"
-    whisper_window_frames: int = 50
+    renderer: str = "auto"
+    head_motion: float = 1.0
+    gestures: str = "auto"
+    emotion: str | None = None
+    seed: int = 1
+    weights_repo: str = "ampixa/talkinghead"
 
 
 @dataclass
@@ -71,7 +82,7 @@ class UIConfig:
 class AppConfig:
     runtime: RuntimeConfig = field(default_factory=RuntimeConfig)
     motion: MotionConfig = field(default_factory=MotionConfig)
-    lipsync: LipSyncConfig = field(default_factory=LipSyncConfig)
+    talkinghead: TalkingHeadConfig = field(default_factory=TalkingHeadConfig)
     blend: BlendConfig = field(default_factory=BlendConfig)
     ui: UIConfig = field(default_factory=UIConfig)
     source: Path | None = None
@@ -85,18 +96,18 @@ class AppConfig:
             raise ValueError("source image or video is required")
         if not self.source.exists():
             raise FileNotFoundError(f"source not found: {self.source}")
-        if self.mode == "lip_only" and self.audio is None:
-            raise ValueError("lip_only mode requires --audio")
-        if self.mode == "motion_lip" and self.audio is None and self.driving is None:
-            raise ValueError("motion_lip mode requires --audio and/or --driving")
+        if self.mode in ("lip_only", "motion_lip") and self.audio is None:
+            raise ValueError(f"{self.mode} mode requires --audio")
         if self.mode == "motion" and self.driving is None and self.audio is None:
             raise ValueError("motion mode requires --driving or --audio (JoyVASA)")
         if self.audio is not None and not self.audio.exists():
             raise FileNotFoundError(f"audio not found: {self.audio}")
         if self.driving is not None and not self.driving.exists():
             raise FileNotFoundError(f"driving video not found: {self.driving}")
-        if self.lipsync.quantization not in ("fp16", "q8", "q4"):
-            raise ValueError(f"unsupported quantization: {self.lipsync.quantization}")
+        if self.talkinghead.gestures not in GESTURE_CHOICES:
+            raise ValueError(f"gestures must be one of {GESTURE_CHOICES}")
+        if self.talkinghead.emotion is not None and self.talkinghead.emotion not in EMOTION_CHOICES:
+            raise ValueError(f"emotion must be one of {EMOTION_CHOICES} or null")
         if self.runtime.fps <= 0:
             raise ValueError("fps must be positive")
         if self.motion.animation_region not in ANIMATION_REGIONS:
@@ -118,7 +129,7 @@ def load_config(path: str | Path | None = None, **overrides) -> AppConfig:
             {
                 "runtime": RuntimeConfig(),
                 "motion": MotionConfig(),
-                "lipsync": LipSyncConfig(),
+                "talkinghead": TalkingHeadConfig(),
                 "blend": BlendConfig(),
                 "ui": UIConfig(),
             }
@@ -126,10 +137,13 @@ def load_config(path: str | Path | None = None, **overrides) -> AppConfig:
         raw,
     )
     container = OmegaConf.to_container(merged, resolve=True)
+    th = dict(container["talkinghead"])
+    if th.get("emotion") in ("", "null", "none", "None"):
+        th["emotion"] = None
     app = AppConfig(
         runtime=RuntimeConfig(**container["runtime"]),
         motion=MotionConfig(**container["motion"]),
-        lipsync=LipSyncConfig(**container["lipsync"]),
+        talkinghead=TalkingHeadConfig(**th),
         blend=BlendConfig(**container["blend"]),
         ui=UIConfig(**container["ui"]),
     )
@@ -150,16 +164,15 @@ def load_config(path: str | Path | None = None, **overrides) -> AppConfig:
             app.runtime.fps = int(value)
         elif key == "max_seconds":
             app.runtime.max_seconds = int(value)
-        elif key == "musetalk_quant":
-            app.lipsync.quantization = value
-            if value == "q8":
-                app.lipsync.weights_repo = "mlx-community/MuseTalk-1.5-q8"
-            elif value == "q4":
-                app.lipsync.weights_repo = "mlx-community/MuseTalk-1.5-q4"
-            else:
-                app.lipsync.weights_repo = "mlx-community/MuseTalk-1.5-fp16"
-        elif key == "batch_size":
-            app.lipsync.batch_size = int(value)
+        elif key == "head_motion":
+            app.talkinghead.head_motion = float(value)
+        elif key == "gestures":
+            app.talkinghead.gestures = str(value)
+        elif key == "emotion":
+            emo = str(value).strip().lower()
+            app.talkinghead.emotion = None if emo in ("", "none", "null") else emo
+        elif key == "seed":
+            app.talkinghead.seed = int(value)
         elif key == "checkpoint_dir":
             from talkingportrait_mlx.weights_store import apply_checkpoint_dir
 

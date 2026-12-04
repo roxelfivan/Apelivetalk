@@ -23,18 +23,24 @@ class FakeMotion:
         self.unloaded = True
 
 
-class FakeLips:
-    def __init__(self, motion: FakeMotion):
-        self.motion = motion
+class FakeTalkingHead:
+    def __init__(self):
+        self.prepared = None
+        self.spoke = None
         self.unloaded = False
-        self.saw_motion_unloaded = False
-        self.n_frames = 0
+        self.still = None
 
-    def refine(self, frames, audio, fps):
-        self.saw_motion_unloaded = self.motion.unloaded
-        for frame in frames:
-            self.n_frames += 1
-            yield np.asarray(frame)
+    def prepare(self, source):
+        self.prepared = Path(source)
+
+    def speak(self, audio, output, *, still: bool = False):
+        self.spoke = Path(audio)
+        self.still = still
+        out = Path(output)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        # Minimal mp4-ish bytes so exists checks pass; mux not required here.
+        out.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+        return out
 
     def unload(self):
         self.unloaded = True
@@ -48,39 +54,35 @@ def test_motion_mode_writes_video(tmp_path: Path):
     out = tmp_path / "out.mp4"
     cfg = load_config(None, source=source, driving=driving, mode="motion", output=out, fps=5)
     fake = FakeMotion()
-    pipe = TalkingPortraitPipeline(cfg, motion=fake, lips=None)
+    pipe = TalkingPortraitPipeline(cfg, motion=fake, talkinghead=FakeTalkingHead())
     result = pipe.run()
     assert result == out
     assert out.exists() and out.stat().st_size > 0
     assert fake.unloaded is True
 
 
-def test_motion_lip_unloads_motion_before_lips(tmp_path: Path):
+def test_motion_lip_uses_talkinghead_not_motion(tmp_path: Path):
     if not shutil.which("ffmpeg"):
-        pytest.skip("ffmpeg is required to mux motion_lip output")
+        pytest.skip("ffmpeg may be required to decode audio")
     source = tmp_path / "face.png"
     audio = tmp_path / "speech.wav"
-    driving = tmp_path / "drive.mp4"
     source.write_bytes(b"x")
-    driving.write_bytes(b"x")
     sf.write(str(audio), np.zeros(8000, dtype=np.float32), 16000)
     out = tmp_path / "out.mp4"
     cfg = load_config(
         None,
         source=source,
         audio=audio,
-        driving=driving,
         mode="motion_lip",
         output=out,
         fps=5,
     )
     motion = FakeMotion(n=3, size=16)
-    lips = FakeLips(motion)
-    pipe = TalkingPortraitPipeline(cfg, motion=motion, lips=lips)
+    th = FakeTalkingHead()
+    pipe = TalkingPortraitPipeline(cfg, motion=motion, talkinghead=th)
     result = pipe.run()
     assert result == out
-    assert out.exists() and out.stat().st_size > 0
-    assert lips.saw_motion_unloaded is True
-    assert motion.unloaded is True
-    assert lips.unloaded is True
-    assert lips.n_frames == 3
+    assert th.prepared == source
+    assert th.still is False
+    assert th.unloaded is True
+    assert motion.unloaded is False  # motion stage unused in speech modes

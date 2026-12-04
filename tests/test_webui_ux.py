@@ -5,8 +5,9 @@ from talkingportrait_mlx.webui import (
     media_requirements,
     missing_media_messages,
     mode_help_text,
+    normalize_emotion,
+    normalize_gestures,
     normalize_mode,
-    normalize_quant,
     normalize_region,
     weights_needed,
 )
@@ -19,17 +20,20 @@ def test_normalize_mode_accepts_label_or_code():
     assert normalize_mode("Head only") == "motion"
 
 
-def test_normalize_quant_and_region_labels():
-    assert normalize_quant("Smaller RAM (q8)") == "q8"
-    assert normalize_quant("fp16") == "fp16"
+def test_normalize_gestures_emotion_and_region():
+    assert normalize_gestures("No gestures") == "none"
+    assert normalize_gestures("auto") == "auto"
+    assert normalize_emotion("Happy") == "happy"
+    assert normalize_emotion("none") is None
     assert normalize_region("Pose only") == "pose"
     assert normalize_region("all") == "all"
 
 
-def test_media_requirements_hide_driving_for_lips_only():
+def test_media_requirements_hide_driving_for_speech_modes():
     assert media_requirements("lip_only")["driving"] == "hidden"
-    assert media_requirements("lip_only")["audio"] == "required"
-    assert media_requirements("motion_lip")["driving"] == "recommended"
+    assert media_requirements("motion_lip")["driving"] == "hidden"
+    assert media_requirements("motion_lip")["audio"] == "required"
+    assert media_requirements("motion")["driving"] == "recommended"
 
 
 def test_missing_media_messages_on_empty_form():
@@ -55,17 +59,18 @@ def test_field_label_marks_required():
 
 def test_mode_help_and_banner():
     assert "still" in mode_help_text("lip_only").lower()
-    ready = banner_markdown("motion_lip", {"motion": True, "musetalk": True})
+    ready = banner_markdown("motion_lip", {"motion": True, "talkinghead": True})
     assert "Models are on this Mac" in ready
-    missing = banner_markdown("motion_lip", {"motion": False, "musetalk": False})
+    missing = banner_markdown("motion_lip", {"motion": False, "talkinghead": False})
     assert "Download" in missing
     assert "Weights tab" in missing
 
 
 def test_weights_needed_depends_on_mode():
-    info = {"motion": False, "musetalk": True}
+    info = {"motion": False, "talkinghead": True}
     assert "head-motion" in " ".join(weights_needed("motion", info))
     assert weights_needed("lip_only", info) == []
+    assert weights_needed("motion_lip", info) == []
 
 
 def test_build_app_constructs():
@@ -82,3 +87,13 @@ def test_error_summary_is_persistent_alert():
     assert "<" not in error_summary_markdown(["use <script>"]) or "&lt;script&gt;" in error_summary_markdown(
         ["use <script>"]
     )
+
+
+def test_dark_mode_palette_stays_readable():
+    from talkingportrait_mlx.webui import _APP_CSS, _FORCE_LIGHT_JS
+
+    assert ":root.dark" in _APP_CSS
+    assert "--body-text-color: var(--foreground) !important" in _APP_CSS
+    assert ".gradio-container .prose" in _APP_CSS
+    assert 'body.classList.remove("dark")' in _FORCE_LIGHT_JS
+    assert "document.body" in _FORCE_LIGHT_JS

@@ -1,7 +1,7 @@
-"""Resolve and optionally download MLX weights into the local Hugging Face cache.
+"""Resolve and optionally download weights into a local checkpoint folder.
 
 Inference itself is local. Hugging Face is used only to prefetch weights.
-Set HF_HUB_OFFLINE=1 after the first download to stay fully offline.
+Set HF_HUB_OFFLINE=1 / AMPIXA_TH_WEIGHTS after the first download to stay offline.
 """
 
 from __future__ import annotations
@@ -11,17 +11,12 @@ from pathlib import Path
 
 from talkingportrait_mlx.config import AppConfig
 from talkingportrait_mlx.errors import MissingWeightsError
-from talkingportrait_mlx.motion.runtime_assets import allow_weight_download
 from talkingportrait_mlx.utils.logging import get_logger
 
 log = get_logger("assets")
 
 DEFAULT_MOTION_REPO = "ivanfioravanti/FasterLivePortrait-MLX-weights"
-DEFAULT_MUSETALK_REPOS = {
-    "fp16": "mlx-community/MuseTalk-1.5-fp16",
-    "q8": "mlx-community/MuseTalk-1.5-q8",
-    "q4": "mlx-community/MuseTalk-1.5-q4",
-}
+DEFAULT_TALKINGHEAD_REPO = "ampixa/talkinghead"
 
 MOTION_ALLOW_PATTERNS = (
     "liveportrait_mlx/*.npz",
@@ -30,11 +25,25 @@ MOTION_ALLOW_PATTERNS = (
     "JoyVASA/motion_template/motion_template.pkl",
 )
 
-MUSETALK_ALLOW_PATTERNS = (
-    "unet.safetensors",
-    "vae.safetensors",
-    "whisper_encoder.safetensors",
-    "config.json",
+# Apple silicon realtime pack: Core ML renderer + ONNX Runtime small nets (web/).
+# Skip browser-only web/warp.onnx and web/decoder.onnx (~56 MB).
+TALKINGHEAD_ALLOW_PATTERNS = (
+    "MANIFEST.json",
+    "common/**",
+    "coreml/**",
+    "web/appearance.onnx",
+    "web/hubert_body.onnx",
+    "web/hubert_out.onnx",
+    "web/lmdm.onnx",
+    "web/motion_extractor.onnx",
+    "web/stitch.onnx",
+)
+
+TALKINGHEAD_READY_MARKERS = (
+    "MANIFEST.json",
+    "common",
+    "coreml",
+    "web/motion_extractor.onnx",
 )
 
 
@@ -74,36 +83,53 @@ def download_snapshot(
         return Path(snapshot_download(**kwargs))
 
 
-def locate_musetalk_dir(cfg: AppConfig) -> Path:
-    """Local MuseTalk MLX dist (config.json + *.safetensors). Never auto-downloads."""
-    from huggingface_hub import snapshot_download
+def _talkinghead_ready(root: Path) -> bool:
+    if not (root / "MANIFEST.json").is_file():
+        return False
+    if not (root / "common").is_dir():
+        return False
+    if not (root / "coreml").is_dir():
+        return False
+    # Require at least one file under coreml/
+    if not any((root / "coreml").rglob("*")):
+        return False
+    # Avatar on Apple silicon uses ONNX Runtime nets under web/
+    return (root / "web" / "motion_extractor.onnx").is_file()
+
+
+def point_ampixa_weights(pack: Path) -> None:
+    """Point Ampixa talkinghead at a local pack (offline)."""
+    resolved = Path(pack).expanduser().resolve()
+    os.environ["AMPIXA_TH_WEIGHTS"] = str(resolved)
+    log.info("AMPIXA_TH_WEIGHTS=%s", resolved)
+
+
+def locate_talkinghead_dir(cfg: AppConfig) -> Path:
+    """Local Ampixa talkinghead pack (common/ + coreml/ + web/). Never auto-downloads."""
+    # Honor an already-configured offline pack.
+    env = os.environ.get("AMPIXA_TH_WEIGHTS")
+    if env:
+        cand = Path(env).expanduser()
+        if _talkinghead_ready(cand):
+            return cand
 
     override = checkpoint_override()
     if override is not None:
-        for cand in (override / "musetalk", override):
-            if (cand / "config.json").exists() and (cand / "unet.safetensors").exists():
+        for cand in (override / "talkinghead", override):
+            if _talkinghead_ready(cand):
                 return cand
         raise MissingWeightsError(
-            f"No MuseTalk MLX files under {override} (need config.json + unet.safetensors). "
+            f"No Ampixa talkinghead pack under {override} "
+            "(need MANIFEST.json, common/, coreml/, web/motion_extractor.onnx). "
             "Run `uv run python scripts/download_weights.py --skip-motion` on a Mac."
         )
-    repo = os.environ.get("TPM_MUSETALK_WEIGHTS_REPO", cfg.lipsync.weights_repo)
-    kwargs = {
-        "repo_id": repo,
-        "repo_type": "model",
-        "allow_patterns": list(MUSETALK_ALLOW_PATTERNS),
-    }
-    try:
-        return Path(snapshot_download(**kwargs, local_files_only=True))
-    except Exception:
-        if allow_weight_download():
-            log.info("TPM_ALLOW_WEIGHT_DOWNLOAD=1: fetching %s", repo)
-            return Path(snapshot_download(**kwargs))
-        raise MissingWeightsError(
-            f"MuseTalk MLX weights ({repo}) are not in the local Hugging Face cache. "
-            "Run `uv run python scripts/download_weights.py --skip-motion`. "
-            "This process will not auto-download multi-GB files."
-        ) from None
+
+    raise MissingWeightsError(
+        "Ampixa talkinghead weights are not configured. "
+        "Set TPM_CHECKPOINT_DIR to a folder with talkinghead/ "
+        "(MANIFEST.json + common/ + coreml/ + web/), or set AMPIXA_TH_WEIGHTS, "
+        "or run `uv run python scripts/download_weights.py`."
+    )
 
 
 def maybe_landmark_npz() -> Path | None:
@@ -115,28 +141,25 @@ def maybe_landmark_npz() -> Path | None:
 
 
 def ensure_runtime_assets(cfg: AppConfig, *, download: bool = False) -> dict[str, Path]:
-    """Return local directories for motion and MuseTalk weights.
-
-    Default is cache/local-dir only. Pass download=True or set
-    TPM_ALLOW_WEIGHT_DOWNLOAD=1 to fetch from Hugging Face.
-    """
+    """Return local directories for motion and talkinghead weights."""
     roots: dict[str, Path] = {}
     override = checkpoint_override()
     motion_repo = os.environ.get("TPM_MOTION_WEIGHTS_REPO", cfg.motion.weights_repo)
-    lips_repo = os.environ.get("TPM_MUSETALK_WEIGHTS_REPO", cfg.lipsync.weights_repo)
 
     if override is not None:
         motion_dir = override / "liveportrait_mlx"
-        lips_dir = override / "musetalk"
-        if not motion_dir.exists() or not lips_dir.exists():
+        lips_dir = override / "talkinghead"
+        if not motion_dir.exists() or not _talkinghead_ready(lips_dir):
             if not download:
                 raise MissingWeightsError(
-                    f"TPM_CHECKPOINT_DIR={override} is missing liveportrait_mlx/ or musetalk/"
+                    f"TPM_CHECKPOINT_DIR={override} is missing liveportrait_mlx/ or talkinghead/"
                 )
             download_snapshot(motion_repo, MOTION_ALLOW_PATTERNS, local_dir=override)
-            download_snapshot(lips_repo, MUSETALK_ALLOW_PATTERNS, local_dir=lips_dir)
+            from talkingportrait_mlx.weights_store import prefetch_talkinghead_pack
+
+            prefetch_talkinghead_pack(lips_dir, repo=cfg.talkinghead.weights_repo)
         roots["motion"] = override
-        roots["lipsync"] = lips_dir
+        roots["talkinghead"] = lips_dir
         return roots
 
     if not download:
@@ -146,5 +169,8 @@ def ensure_runtime_assets(cfg: AppConfig, *, download: bool = False) -> dict[str
         )
 
     roots["motion"] = download_snapshot(motion_repo, MOTION_ALLOW_PATTERNS)
-    roots["lipsync"] = download_snapshot(lips_repo, MUSETALK_ALLOW_PATTERNS)
+    from talkingportrait_mlx.weights_store import prefetch_talkinghead_pack
+
+    lips = Path.home() / "TalkingPortraitMLX" / "checkpoints" / "talkinghead"
+    roots["talkinghead"] = prefetch_talkinghead_pack(lips, repo=cfg.talkinghead.weights_repo)
     return roots

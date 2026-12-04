@@ -6,6 +6,7 @@ Weights are resolved locally; this stage does not download multi-GB Hub files.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -13,11 +14,37 @@ import numpy as np
 from omegaconf import OmegaConf
 
 from talkingportrait_mlx.config import PACKAGE_ROOT, AppConfig
-from talkingportrait_mlx.errors import MissingWeightsError, NoFaceDetectedError
+from talkingportrait_mlx.errors import NoFaceDetectedError
 from talkingportrait_mlx.utils.logging import get_logger
-from talkingportrait_mlx.utils.video import video_fps
 
 log = get_logger("motion")
+
+
+def _metal_clear_cache() -> None:
+    """Release MLX Metal buffer pool. Prefer ``mx.clear_cache`` (metal.* is deprecated/no-op-ish)."""
+    try:
+        import mlx.core as mx
+
+        if hasattr(mx, "clear_cache"):
+            mx.clear_cache()
+        elif hasattr(mx, "metal") and hasattr(mx.metal, "clear_cache"):
+            mx.metal.clear_cache()
+    except Exception:
+        pass
+
+
+def _prepare_metal_runtime() -> None:
+    """Mitigate macOS GPU watchdog (ImpactingInteractivity) during long LivePortrait runs."""
+    os.environ.setdefault("AGX_RELAX_CDM_CTXSTORE_TIMEOUT", "1")
+    try:
+        import mlx.core as mx
+
+        # Cap cached Metal buffers so the allocator returns memory to the OS.
+        if hasattr(mx, "set_cache_limit"):
+            mx.set_cache_limit(512 * 1024 * 1024)
+    except Exception:
+        pass
+
 
 MASK_PATH = Path(__file__).resolve().parents[1] / "motion" / "assets" / "mask_template.png"
 MLX_INFER_YAML = PACKAGE_ROOT / "configs" / "mlx_infer.yaml"
@@ -140,19 +167,36 @@ class MotionStage:
         motions = tgt["motion"]
         eyes = tgt.get("c_eyes_lst") or []
         lips = tgt.get("c_lip_lst") or []
+        # Free JoyVASA weights before the long LivePortrait frame loop (Metal VRAM).
+        del joy
+        _prepare_metal_runtime()
+        _metal_clear_cache()
         n = min(len(motions), max_frames)
         dummy_eye = np.zeros((1, 2), dtype=np.float32)
         dummy_lip = np.zeros((1, 1), dtype=np.float32)
+        clear_every = 4
         for i in range(n):
             eye = eyes[i] if i < len(eyes) else dummy_eye
             lip = lips[i] if i < len(lips) else dummy_lip
-            out_crop, out_org = self._pipe.run_with_pkl(
-                [motions[i], eye, lip],
-                self._pipe.src_imgs[0],
-                self._pipe.src_infos[0],
-                first_frame=i == 0,
-                realtime=False,
-            )
+            out_crop = out_org = None
+            for attempt in range(3):
+                try:
+                    out_crop, out_org = self._pipe.run_with_pkl(
+                        [motions[i], eye, lip],
+                        self._pipe.src_imgs[0],
+                        self._pipe.src_infos[0],
+                        first_frame=i == 0 and attempt == 0,
+                        realtime=False,
+                    )
+                    break
+                except RuntimeError as exc:
+                    msg = str(exc)
+                    is_watchdog = "Impacting Interactivity" in msg or "kIOGPUCommandBuffer" in msg
+                    if not is_watchdog or attempt >= 2:
+                        raise
+                    _metal_clear_cache()
+            if (i + 1) % clear_every == 0:
+                _metal_clear_cache()
             if out_org is None:
                 continue
             yield np.asarray(out_org)
@@ -163,10 +207,4 @@ class MotionStage:
             self._pipe.clean_models()
             self._pipe = None
             self._prepared = False
-        try:
-            import mlx.core as mx
-
-            if hasattr(mx, "metal") and hasattr(mx.metal, "clear_cache"):
-                mx.metal.clear_cache()
-        except Exception:
-            pass
+        _metal_clear_cache()

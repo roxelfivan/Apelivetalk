@@ -17,7 +17,9 @@ def test_iter_generate_failure_without_source():
             None,
             "motion_lip",
             "results/out.mp4",
-            "fp16",
+            1.0,
+            "auto",
+            "none",
             "",
             "all",
             "expression-friendly",
@@ -38,9 +40,8 @@ def test_iter_generate_success_streams_logs(monkeypatch, tmp_path):
     out.write_bytes(b"mp4")
 
     def fake_run(*_a, **_k):
-        logging.getLogger("talkingportrait_mlx.pipeline").info("motion_lip: LivePortrait paste-back")
-        logging.getLogger("talkingportrait_mlx.pipeline").info("unloading LivePortrait / JoyVASA weights")
-        logging.getLogger("talkingportrait_mlx.lips").info("loading MuseTalk 1.5 MLX from /tmp")
+        logging.getLogger("talkingportrait_mlx.pipeline").info("talkinghead: Avatar")
+        logging.getLogger("talkingportrait_mlx.talkinghead").info("loading Ampixa talkinghead Avatar from /tmp")
         logging.getLogger("talkingportrait_mlx.pipeline").info("wrote %s", out)
         return str(out)
 
@@ -52,7 +53,9 @@ def test_iter_generate_success_streams_logs(monkeypatch, tmp_path):
             None,
             "lip_only",
             str(out),
-            "fp16",
+            0.0,
+            "none",
+            "none",
             str(tmp_path),
             "all",
             "expression-friendly",
@@ -66,10 +69,9 @@ def test_iter_generate_success_streams_logs(monkeypatch, tmp_path):
     assert frames[-1][0] == str(out)
     assert frames[-1][1] == 100
     assert frames[-1][3] == "done"
-    assert "unloading" in frames[-1][2]
 
 
-def test_run_pipeline_passes_motion_knobs(monkeypatch, tmp_path):
+def test_run_pipeline_passes_talkinghead_knobs(monkeypatch, tmp_path):
     source = tmp_path / "face.png"
     audio = tmp_path / "a.wav"
     source.write_bytes(b"x")
@@ -78,8 +80,9 @@ def test_run_pipeline_passes_motion_knobs(monkeypatch, tmp_path):
 
     class FakePipe:
         def __init__(self, cfg):
-            seen["region"] = cfg.motion.animation_region
-            seen["option"] = cfg.motion.driving_option
+            seen["head_motion"] = cfg.talkinghead.head_motion
+            seen["gestures"] = cfg.talkinghead.gestures
+            seen["emotion"] = cfg.talkinghead.emotion
             seen["output"] = str(cfg.output)
 
         def run(self):
@@ -93,15 +96,14 @@ def test_run_pipeline_passes_motion_knobs(monkeypatch, tmp_path):
         None,
         "lip_only",
         str(tmp_path / "out.mp4"),
-        "fp16",
+        0.8,
+        "none",
+        "happy",
         "",
-        animation_region="pose",
-        driving_option="pose-friendly",
-        relative_motion=False,
-        profile="speed",
         fps=20,
         max_seconds=12,
     )
     assert path.endswith("out.mp4")
-    assert seen["region"] == "pose"
-    assert seen["option"] == "pose-friendly"
+    assert seen["head_motion"] == 0.8
+    assert seen["gestures"] == "none"
+    assert seen["emotion"] == "happy"

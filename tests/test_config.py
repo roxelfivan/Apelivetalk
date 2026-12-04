@@ -9,20 +9,18 @@ def test_default_yaml_loads():
     cfg = load_config()
     assert DEFAULT_CONFIG_PATH.exists()
     assert cfg.runtime.fps == 25
-    assert cfg.runtime.source_max_dim == 1280
-    assert cfg.lipsync.batch_size == 8
-    assert cfg.lipsync.quantization == "fp16"
-    assert cfg.lipsync.patch_size == 256
+    assert cfg.talkinghead.head_motion == 1.0
+    assert cfg.talkinghead.gestures == "auto"
+    assert cfg.talkinghead.emotion is None
+    assert cfg.talkinghead.weights_repo == "ampixa/talkinghead"
     assert cfg.motion.profile == "quality"
-    assert cfg.blend.upper_boundary_ratio == 0.5
-    assert cfg.blend.expand == 1.5
     assert cfg.ui.host == "127.0.0.1"
     assert cfg.ui.port == 7860
     assert cfg.ui.share is False
     assert cfg.motion.lip_retargeting is False
 
 
-def test_cli_overrides_quant_and_paths(tmp_path: Path):
+def test_cli_overrides_talkinghead_and_paths(tmp_path: Path):
     source = tmp_path / "face.png"
     audio = tmp_path / "speech.wav"
     source.write_bytes(b"x")
@@ -32,15 +30,26 @@ def test_cli_overrides_quant_and_paths(tmp_path: Path):
         source=source,
         audio=audio,
         mode="motion_lip",
-        musetalk_quant="q4",
+        head_motion=0.5,
+        gestures="none",
+        emotion="happy",
         fps=20,
         output=tmp_path / "out.mp4",
     )
     cfg.validate_inputs()
-    assert cfg.lipsync.quantization == "q4"
-    assert "q4" in cfg.lipsync.weights_repo
+    assert cfg.talkinghead.head_motion == 0.5
+    assert cfg.talkinghead.gestures == "none"
+    assert cfg.talkinghead.emotion == "happy"
     assert cfg.runtime.fps == 20
     assert cfg.output == tmp_path / "out.mp4"
+
+
+def test_motion_lip_requires_audio_not_driving(tmp_path: Path):
+    source = tmp_path / "face.png"
+    source.write_bytes(b"x")
+    cfg = load_config(None, source=source, mode="motion_lip")
+    with pytest.raises(ValueError, match="audio"):
+        cfg.validate_inputs()
 
 
 def test_motion_cli_overrides(tmp_path: Path):

@@ -1,7 +1,7 @@
 [project]
 name = "talkingportrait-mlx"
-version = "0.1.0"
-description = "Local-only talking portrait on Apple Silicon: FasterLivePortrait-MLX motion + MuseTalk 1.5 lip-sync."
+version = "0.0.1"
+description = "Local-only talking portrait on Apple Silicon: Ampixa talkinghead (speech) + optional FasterLivePortrait-MLX (head-only)."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
@@ -9,7 +9,7 @@ authors = [{ name = "TalkingPortraitMLX contributors" }]
 dependencies = [
     "mlx",
     "numpy",
-    "opencv-python",
+    "opencv-python>=4.8,<5",
     "soundfile",
     "huggingface-hub",
     "omegaconf",
@@ -20,10 +20,11 @@ dependencies = [
     "pyyaml",
     "scikit-image",
     "ffmpeg-python",
+    "ampixa-talkinghead @ git+https://github.com/Ampixa/talkinghead.git@887c7fc0581cd58ec68ab5f3951722befa861109",
 ]
 
 [tool.setuptools.package-data]
-talkingportrait_mlx = ["motion/assets/*.png", "lipsync/neural/whisper/assets/*.npy"]
+talkingportrait_mlx = ["motion/assets/*.png"]
 
 [project.optional-dependencies]
 dev = [
@@ -41,6 +42,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["talkingportrait_mlx*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
